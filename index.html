@@ -489,6 +489,27 @@
   .errtag-btn.active {
     background: var(--x-bg); border-color: var(--x-fg); color: var(--x-fg);
   }
+
+  /* Quiz-Only Focus Tab (🎯 問題だけ) */
+  .quiz-shell { max-width: 680px; margin: 0 auto; width: 100%; }
+  .quiz-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 8px 12px;
+  }
+  details.quiz-details {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 11px; padding: 8px 12px;
+  }
+  details.quiz-details > summary {
+    cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ink-muted);
+    list-style: none; display: flex; align-items: center; gap: 6px; user-select: none;
+  }
+  details.quiz-details > summary::-webkit-details-marker { display: none; }
+  details.quiz-details[open] > summary {
+    color: var(--accent); margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  .quiz-details-body { display: flex; flex-direction: column; gap: 10px; }
 </style>
 </head>
 <body>
@@ -502,6 +523,7 @@
       </div>
     </div>
     <nav class="nav-tabs" role="tablist" id="mainNav">
+      <button class="nav-tab" data-tab="quiz">🎯 問題だけ</button>
       <button class="nav-tab active" data-tab="study">今日の復習</button>
       <button class="nav-tab" data-tab="loop">🔁 周回特訓</button>
       <button class="nav-tab" data-tab="pquiz">📐 型⇔日本語</button>
@@ -571,6 +593,21 @@
 </section>
 
 <main id="appMain" class="container" style="display:none;">
+  <!-- TAB 0: QUIZ-ONLY FOCUS MODE (🎯 問題だけ) -->
+  <section id="tab-quiz" class="tab-panel stack">
+    <div class="quiz-shell stack">
+      <div class="quiz-bar">
+        <div class="mode-bar" id="quizSourceBar">
+          <button class="mode-pill active" data-qsrc="study">📖 今日の復習</button>
+          <button class="mode-pill" data-qsrc="loop">🔁 周回特訓</button>
+          <button class="mode-pill" data-qsrc="pquiz">📐 型⇔日本語</button>
+        </div>
+        <button id="quizGoSetupBtn" class="ghost" style="font-size:12px;">⚙️ 条件を変える</button>
+      </div>
+      <div id="quizCardArea"></div>
+    </div>
+  </section>
+
   <!-- TAB 1: STUDY -->
   <section id="tab-study" class="tab-panel active stack">
     <div class="stat-strip">
@@ -1418,10 +1455,50 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("showConfusableChk").checked = state.showConfusable;
   }
 
+  let quizSource = "study";
+  function isQuizFocusMode(source) {
+    const tab = document.getElementById("tab-quiz");
+    if (!tab || !tab.classList.contains("active")) return false;
+    return !source || quizSource === source;
+  }
+  function getActiveHost(source) {
+    const map = { study: "studyCardArea", loop: "loopCardArea", pquiz: "pqCardArea" };
+    const origEl = document.getElementById(map[source]);
+    const quizEl = document.getElementById("quizCardArea");
+    if (isQuizFocusMode(source)) {
+      if (origEl) origEl.innerHTML = "";
+      return quizEl;
+    }
+    if (quizEl && document.querySelector(".nav-tab.active")?.dataset.tab !== "quiz") {
+      quizEl.innerHTML = "";
+    }
+    return origEl;
+  }
+  function renderQuizDetailsHtml(innerHtml) {
+    const clean = (innerHtml || "").trim();
+    if (!clean) return "";
+    return `<details class="quiz-details"><summary>📖 詳細を見る</summary><div class="quiz-details-body">${clean}</div></details>`;
+  }
+  function openQuizOnly(source, autoStart) {
+    quizSource = source;
+    document.querySelectorAll("#quizSourceBar .mode-pill").forEach(b => b.classList.toggle("active", b.dataset.qsrc === source));
+    if (autoStart) {
+      if (source === "study") sessionStarted = true;
+      else if (source === "loop") loopState.started = true;
+      else if (source === "pquiz") pqStarted = true;
+    }
+    switchTab("quiz");
+  }
+
   function refreshActiveView() {
     const activeTab = document.querySelector(".nav-tab.active")?.dataset.tab || "study";
     tickOneHourTimer();
-    if (activeTab === "study") { if (!sessionStarted) buildQueue(currentMode); else renderStudy(); }
+    if (activeTab === "quiz") {
+      if (quizSource === "study") { if (!sessionStarted) buildQueue(currentMode); else renderStudy(); }
+      else if (quizSource === "loop") { if (typeof renderLoopTab === "function") { if (!loopState.started) buildLoopSession(); else renderLoopTab(); } }
+      else if (quizSource === "pquiz") renderPatternQuiz();
+    }
+    else if (activeTab === "study") { if (!sessionStarted) buildQueue(currentMode); else renderStudy(); }
     else if (activeTab === "loop") { if (typeof renderLoopTab === "function") { if (!loopState.started) buildLoopSession(); else renderLoopTab(); } }
     else if (activeTab === "pquiz") renderPatternQuiz();
     else if (activeTab === "synonyms") renderSynonyms();
@@ -1780,7 +1857,8 @@ const EMBEDDED_BUNDLE = null;
 
   function renderStudy() {
     stopLatency(); renderStats();
-    const area = document.getElementById("studyCardArea");
+    const focus = isQuizFocusMode("study");
+    const area = getActiveHost("study");
     const metaEl = document.getElementById("queueMeta");
 
     if (!sessionQueue.length || sessionIndex >= sessionQueue.length) {
@@ -1821,11 +1899,13 @@ const EMBEDDED_BUNDLE = null;
         </label>
         <div class="row" style="justify-content:center; margin-top:6px; gap:10px;">
           <button id="startSessionBtn" class="primary" style="min-width:210px; padding:13px 26px; font-size:16px;">▶ ${sessionIndex > 0 ? "続きから再開" : "スタート"}</button>
+          ${!focus ? `<button id="startStudyQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
           <button id="goSynBeforeStart">🔗 先に意味グループ＆型を見る</button>
         </div>
       </div>`;
       document.getElementById("timerToggleChk")?.addEventListener("change", e => { timerEnabled = e.target.checked; });
       document.getElementById("startSessionBtn")?.addEventListener("click", () => { sessionStarted = true; renderStudy(); });
+      document.getElementById("startStudyQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("study", true));
       document.getElementById("goSynBeforeStart")?.addEventListener("click", () => switchTab("synonyms"));
       return;
     }
@@ -1863,7 +1943,7 @@ const EMBEDDED_BUNDLE = null;
           ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
           <button id="audioWordBtn" class="ghost" style="font-size:13px;">🔊 発音</button>
         </div>
-        ${hasPat ? `<div class="muted" style="font-size:12px; margin-top:6px;">💡 意味といっしょに<strong>「単語の型」</strong>も思い出してみよう</div>` : ""}`;
+        ${!focus && hasPat ? `<div class="muted" style="font-size:12px; margin-top:6px;">💡 意味といっしょに<strong>「単語の型」</strong>も思い出してみよう</div>` : ""}`;
     }
 
     const pX = previewNext(c, "x", 3000), pTri = previewNext(c, "tri", 3000), pOk = previewNext(c, "ok", 1400);
@@ -1875,15 +1955,30 @@ const EMBEDDED_BUNDLE = null;
         ${sgs.map(g => `<button class="ghost syn-jump-btn" data-gid="${esc(g.gid)}" style="font-size:12px; background:var(--accent-soft); color:var(--accent); font-weight:700; border-radius:9px;">🔗 意味が似た単語：${esc(g.title)}（全${g.items.length}語を比較 →）</button>`).join("")}
       </div>` : "";
 
+    const studyDetailsInner = `
+      ${w.ph ? `<div class="phrase-box">
+        <div><div style="font-size:11px; font-weight:700; color:var(--ink-muted); margin-bottom:2px;">MINIMAL PHRASE</div><div class="phrase-en">${esc(w.ph)}</div></div>
+        <button id="audioPhraseBtn" class="ghost" style="flex-shrink:0; font-size:12px;">🔊</button>
+      </div>` : ""}
+      ${synLinksHtml}
+      ${w.rel ? `<div class="related-line"><strong>関連・注記：</strong>${esc(w.rel)}</div>` : ""}
+      ${hookHtml}
+      <div style="display:flex; flex-direction:column; gap:5px;">
+        <label style="font-size:12px; font-weight:700; color:var(--ink-muted);" for="userNoteInput">✏️ 自分の語呂・例文メモ（自動保存）</label>
+        <input id="userNoteInput" type="text" placeholder="自分なりの連想や例文を一言メモ..." value="${esc(c.note || "")}" />
+      </div>`;
+
     area.innerHTML = `<div class="flashcard">
       ${timerEnabled ? `<div class="latency-track"><div class="latency-fill" id="latencyFill"></div></div>` : ""}
       <div class="row space-between" style="margin-bottom:8px;">
         <div class="row" style="gap:6px;">
-          <span class="badge accent">Stage ${w.s} #${w.n}</span>
-          <span class="badge">${esc(w.pos)}</span>
-          ${patHintBadge}
-          ${mkBadge}
-          ${leechBadge}
+          ${focus ? `<span class="badge accent">${sessionIndex+1} / ${sessionQueue.length}</span>` : `
+            <span class="badge accent">Stage ${w.s} #${w.n}</span>
+            <span class="badge">${esc(w.pos)}</span>
+            ${patHintBadge}
+            ${mkBadge}
+            ${leechBadge}
+          `}
         </div>
         <div class="row" style="gap:8px;">
           ${timerEnabled ? `<span id="latencyReadout" class="mono muted" style="font-size:12px;">0.0s</span>` : ""}
@@ -1910,21 +2005,7 @@ const EMBEDDED_BUNDLE = null;
           <button id="audioAnsBtn" style="font-size:12px;">🔊 単語</button>
         </div>
 
-        ${renderPatternHtml(w.pt)}
-
-        ${w.ph ? `<div class="phrase-box">
-          <div><div style="font-size:11px; font-weight:700; color:var(--ink-muted); margin-bottom:2px;">MINIMAL PHRASE</div><div class="phrase-en">${esc(w.ph)}</div></div>
-          <button id="audioPhraseBtn" class="ghost" style="flex-shrink:0; font-size:12px;">🔊</button>
-        </div>` : ""}
-
-        ${synLinksHtml}
-        ${w.rel ? `<div class="related-line"><strong>関連・注記：</strong>${esc(w.rel)}</div>` : ""}
-        ${hookHtml}
-
-        <div style="display:flex; flex-direction:column; gap:5px;">
-          <label style="font-size:12px; font-weight:700; color:var(--ink-muted);" for="userNoteInput">✏️ 自分の語呂・例文メモ（自動保存）</label>
-          <input id="userNoteInput" type="text" placeholder="自分なりの連想や例文を一言メモ..." value="${esc(c.note || "")}" />
-        </div>
+        ${focus ? renderQuizDetailsHtml(studyDetailsInner) : `${renderPatternHtml(w.pt)}${studyDetailsInner}`}
 
         <div class="grade-bar">
           <button class="grade-btn g-x" id="gradeX"><span class="grade-main" style="color:var(--x-fg);">❌ 忘れた</span><span class="grade-next">→ ${pX.label}</span></button>
@@ -2030,7 +2111,7 @@ const EMBEDDED_BUNDLE = null;
       mb.classList.remove("open");
       return;
     }
-    if (!document.getElementById("tab-study").classList.contains("active")) return;
+    if (!document.getElementById("tab-study").classList.contains("active") && !isQuizFocusMode("study")) return;
     if (isTypingOrModalOpen(e)) return;
     if (!sessionStarted) {
       if ((e.code === "Space" || e.key === "Enter") && sessionQueue.length && sessionIndex < sessionQueue.length) {
@@ -2740,7 +2821,8 @@ const EMBEDDED_BUNDLE = null;
   function renderPatternQuiz() {
     stopPqTimer();
     if (!patPairs.length) buildPatternPairs();
-    const host = document.getElementById("pqCardArea");
+    const focus = isQuizFocusMode("pquiz");
+    const host = getActiveHost("pquiz");
     const learned = Object.values(state.patCards || {}).filter(c => c.st !== "new").length;
     const dueCnt = patPairs.filter(p => state.patCards && state.patCards[p.key] && state.patCards[p.key].st !== "new" && isDueToday(state.patCards[p.key])).length;
     document.getElementById("pqStatsSummary").textContent = `全${patPairs.length}型 ｜ 演習済:${learned} ｜ 今日復習:${dueCnt}`;
@@ -2770,10 +2852,14 @@ const EMBEDDED_BUNDLE = null;
         <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
           <input type="checkbox" id="pqTimerChk" ${pqTimerOn ? "checked" : ""} /> 2秒レスポンス計測を表示する
         </label>
-        <button id="pqStartBtn" class="primary" style="min-width:210px; padding:13px 26px; font-size:16px; margin-top:4px;">▶ ${pqIdx > 0 ? "続きから再開" : "スタート"}</button>
+        <div class="row" style="justify-content:center; gap:10px; margin-top:4px;">
+          <button id="pqStartBtn" class="primary" style="min-width:210px; padding:13px 26px; font-size:16px;">▶ ${pqIdx > 0 ? "続きから再開" : "スタート"}</button>
+          ${!focus ? `<button id="pqStartQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
+        </div>
       </div>`;
       document.getElementById("pqTimerChk").onchange = e => { pqTimerOn = e.target.checked; };
       document.getElementById("pqStartBtn").onclick = () => { pqStarted = true; pqRevealed = false; renderPatternQuiz(); };
+      document.getElementById("pqStartQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("pquiz", true));
       return;
     }
 
@@ -2844,8 +2930,13 @@ const EMBEDDED_BUNDLE = null;
           <button id="pqSpkAns" style="font-size:12px;">🔊 発音</button>
         </div>
 
-        ${p.trap ? `<div class="pat-chip trap" style="align-self:flex-start;">${esc(p.trap)}</div>` : ""}
-        ${p.ph ? `<div class="phrase-box"><div><div style="font-size:11px; font-weight:700; color:var(--ink-muted);">例文（${esc(p.w)}）</div><div class="phrase-en">${esc(p.ph)}</div></div><button id="pqSpkPh" class="ghost" style="flex-shrink:0; font-size:12px;">🔊</button></div>` : ""}
+        ${(() => {
+          const pqDetails = `
+            ${p.note ? `<div class="muted" style="font-size:12px;">※ ${esc(p.note)}</div>` : ""}
+            ${p.trap ? `<div class="pat-chip trap" style="align-self:flex-start;">${esc(p.trap)}</div>` : ""}
+            ${p.ph ? `<div class="phrase-box"><div><div style="font-size:11px; font-weight:700; color:var(--ink-muted);">例文（${esc(p.w)}）</div><div class="phrase-en">${esc(p.ph)}</div></div><button id="pqSpkPh" class="ghost" style="flex-shrink:0; font-size:12px;">🔊</button></div>` : ""}`;
+          return focus ? renderQuizDetailsHtml(pqDetails) : pqDetails;
+        })()}
 
         <div class="grade-bar">
           <button class="grade-btn g-x" id="pqGX"><span class="grade-main" style="color:var(--x-fg);">❌ 忘れた</span><span class="grade-next">→ ${pX.label}</span></button>
@@ -2903,7 +2994,7 @@ const EMBEDDED_BUNDLE = null;
 
   // Keyboard shortcuts for Pattern tab too
   document.addEventListener("keydown", e => {
-    if (!document.getElementById("tab-pquiz").classList.contains("active")) return;
+    if (!document.getElementById("tab-pquiz").classList.contains("active") && !isQuizFocusMode("pquiz")) return;
     if (isTypingOrModalOpen(e)) return;
     if (!pqStarted) {
       if ((e.code === "Space" || e.key === "Enter") && pqDeck.length && pqIdx < pqDeck.length) { e.preventDefault(); pqStarted = true; renderPatternQuiz(); }
@@ -4013,7 +4104,8 @@ const EMBEDDED_BUNDLE = null;
     renderSpiralStepper();
     if (loopState.aiPanelOpen) renderAiAssistantPanel();
 
-    const host = document.getElementById("loopCardArea");
+    const focus = isQuizFocusMode("loop");
+    const host = getActiveHost("loop");
     const metaEl = document.getElementById("loopQueueMeta");
 
     if (!loopState.setWords.length) {
@@ -4089,11 +4181,13 @@ const EMBEDDED_BUNDLE = null;
         </label>
         <div class="row" style="justify-content:center; margin-top:6px; gap:10px;">
           <button id="loopStartBtn" class="primary" style="min-width:220px; padding:13px 28px; font-size:16px;">▶ ${loopState.idx > 0 || loopState.round > 1 ? "続きから再開" : "スタート"}</button>
+          ${!focus ? `<button id="loopStartQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
           ${loopState.idx > 0 || loopState.round > 1 ? `<button id="loopRestartBtn">🔄 最初から組み直す</button>` : ""}
         </div>
       </div>`;
       document.getElementById("loopTimerChk")?.addEventListener("change", e => { loopState.timerOn = e.target.checked; });
       document.getElementById("loopStartBtn")?.addEventListener("click", () => { loopState.started = true; renderLoopTab(); });
+      document.getElementById("loopStartQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("loop", true));
       document.getElementById("loopRestartBtn")?.addEventListener("click", () => buildLoopSession(loopState.customLabel ? loopState.setWords : null, loopState.customLabel));
       return;
     }
@@ -4247,6 +4341,7 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function renderLoopFlashCard(host, w, fmt) {
+    const focus = isQuizFocusMode("loop");
     const isEn2Ja = fmt === "en2ja";
     const c = getCard(w.id);
     const th = getLatThresholds(fmt);
@@ -4270,7 +4365,7 @@ const EMBEDDED_BUNDLE = null;
         ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
         <button id="lfSpkFront" class="ghost" style="font-size:13px;">🔊 発音</button>
       </div>
-      ${skels.length ? `
+      ${!focus && skels.length ? `
         <div class="skeleton-wrap">
           ${skels.map(sk => `<span class="skeleton-chip">📐 ${esc(sk)}</span>`).join("")}
         </div>
@@ -4278,22 +4373,31 @@ const EMBEDDED_BUNDLE = null;
       ` : ""}
     ` : `
       <div style="font-size:clamp(21px, 3.8vw, 29px); font-weight:800; line-height:1.42; margin:6px auto; max-width:640px;">${esc(w.m)}</div>
-      <div class="row" style="justify-content:center; gap:6px; margin-top:6px;">
-        <span class="badge">${esc(w.pos)}</span>
-        ${hasVerbPat ? `<span class="badge pat" style="font-size:12px; padding:4px 10px;">📐 動詞の型ごと答えよう（前置詞・Ving/to Vに注意）</span>` : ""}
-      </div>
-      ${jaPrompts.length ? `<div class="ja-pat-prompt">🎯 型の日本語：${jaPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ")}</div>` : ""}
+      ${!focus ? `
+        <div class="row" style="justify-content:center; gap:6px; margin-top:6px;">
+          <span class="badge">${esc(w.pos)}</span>
+          ${hasVerbPat ? `<span class="badge pat" style="font-size:12px; padding:4px 10px;">📐 動詞の型ごと答えよう（前置詞・Ving/to Vに注意）</span>` : ""}
+        </div>
+        ${jaPrompts.length ? `<div class="ja-pat-prompt">🎯 型の日本語：${jaPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ")}</div>` : ""}
+      ` : ""}
     `;
+
+    const lfDetailsInner = `
+      ${w.ph ? `<div class="phrase-box"><div><div style="font-size:11px; font-weight:700; color:var(--ink-muted);">MINIMAL PHRASE</div><div class="phrase-en">${esc(w.ph)}</div></div><button id="lfSpkPh" class="ghost" style="font-size:12px;">🔊</button></div>` : ""}
+      ${renderMergedHookPanelHtml(w.id, true)}
+      ${renderErrTagTogglesHtml(w.id)}`;
 
     host.innerHTML = `<div class="flashcard">
       ${loopState.timerOn ? `<div class="latency-track"><div class="latency-fill" id="loopLatFill"></div></div>` : ""}
       <div class="row space-between" style="margin-bottom:8px;">
         <div class="row" style="gap:6px;">
-          <span class="badge accent">${isEn2Ja ? "⚡ 英(型) → 日" : "🔄 日 → 英(＋型)"}</span>
-          <span class="badge">Stage ${esc(w.s)} #${esc(w.n)}</span>
-          <span class="badge">${esc(w.pos)}</span>
-          ${w.mk==="x"?`<span class="badge x">教材:❌</span>`:w.mk==="tri"?`<span class="badge tri">教材:🔺</span>`:""}
-          ${tags.map(t => ERR_TAG_META[t] ? `<span class="badge ${ERR_TAG_META[t].cls}">${esc(ERR_TAG_META[t].label)}</span>` : "").join("")}
+          <span class="badge accent">${isEn2Ja ? "⚡ 英 → 日" : "🔄 日 → 英"}</span>
+          ${focus ? `<span class="badge">${loopState.idx + 1} / ${loopState.deck.length}</span>` : `
+            <span class="badge">Stage ${esc(w.s)} #${esc(w.n)}</span>
+            <span class="badge">${esc(w.pos)}</span>
+            ${w.mk==="x"?`<span class="badge x">教材:❌</span>`:w.mk==="tri"?`<span class="badge tri">教材:🔺</span>`:""}
+            ${tags.map(t => ERR_TAG_META[t] ? `<span class="badge ${ERR_TAG_META[t].cls}">${esc(ERR_TAG_META[t].label)}</span>` : "").join("")}
+          `}
         </div>
         <div class="row" style="gap:8px;">
           ${loopState.timerOn ? `<span id="loopLatTxt" class="mono muted" style="font-size:12px;">0.0s</span>` : ""}
@@ -4315,17 +4419,14 @@ const EMBEDDED_BUNDLE = null;
           <div>
             ${!isEn2Ja ? `
               <div style="font-size:28px; font-weight:800; color:var(--accent);">${esc(w.w)} ${w.ipa ? `<span class="ipa" style="font-size:14px;">[${esc(w.ipa)}]</span>` : ""}</div>
-              ${skels.length ? `<div class="skeleton-wrap" style="justify-content:flex-start; margin:6px 0;"><span style="font-size:12px; font-weight:800; color:var(--pat-fg);">正解の型:</span>${skels.map(sk => `<span class="skeleton-chip">📐 ${esc(sk)}</span>`).join("")}</div>` : ""}
+              ${!focus && skels.length ? `<div class="skeleton-wrap" style="justify-content:flex-start; margin:6px 0;"><span style="font-size:12px; font-weight:800; color:var(--pat-fg);">正解の型:</span>${skels.map(sk => `<span class="skeleton-chip">📐 ${esc(sk)}</span>`).join("")}</div>` : ""}
             ` : `<div class="meaning-main">${esc(w.m)}</div>`}
           </div>
           <button id="lfSpkAns" style="font-size:12px;">🔊 単語発音</button>
         </div>
 
         <div id="lfLatencyBanner"></div>
-        ${renderPatternHtml(w.pt)}
-        ${w.ph ? `<div class="phrase-box"><div><div style="font-size:11px; font-weight:700; color:var(--ink-muted);">MINIMAL PHRASE</div><div class="phrase-en">${esc(w.ph)}</div></div><button id="lfSpkPh" class="ghost" style="font-size:12px;">🔊</button></div>` : ""}
-        ${renderMergedHookPanelHtml(w.id, true)}
-        ${renderErrTagTogglesHtml(w.id)}
+        ${focus ? renderQuizDetailsHtml(lfDetailsInner) : `${renderPatternHtml(w.pt)}${lfDetailsInner}`}
 
         <div class="grade-bar">
           <button class="grade-btn g-x" id="lfGradeX">
@@ -4472,6 +4573,7 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function renderLoopMcqCard(host, w, deckEntry) {
+    const focus = isQuizFocusMode("loop");
     const mcq = deckEntry.mcqObj || (deckEntry.mcqObj = buildMcqForWord(w, loopState.setWords, deckEntry.clozeItem || null));
     const c = getCard(w.id);
     const th = getLatThresholds("mcq");
@@ -4544,27 +4646,29 @@ const EMBEDDED_BUNDLE = null;
       const timeStr = (timed && typeof ms === "number") ? `${(ms / 1000).toFixed(2)}s` : "タイマーOFF";
       const fb = document.getElementById("mcqFeedbackArea");
       fb.style.display = "flex";
+      const mcqDetailsInner = `
+        <div class="phrase-box" style="flex-direction:column; gap:4px;">
+          <div style="font-weight:800; font-size:14.5px;">💡 1行解説：${esc(mcq.why)}</div>
+          ${mcq.trap ? `<div style="font-size:13px; color:var(--x-fg); font-weight:700;">${esc(mcq.trap)}</div>` : ""}
+          <div class="muted" style="font-size:12.5px;">見出し語：<strong>${esc(w.w)}</strong>（${esc(w.m)}）</div>
+        </div>
+        ${renderErrTagTogglesHtml(w.id)}
+        ${!focus ? renderPatternHtml(w.pt) : ""}
+        ${renderMergedHookPanelHtml(w.id, true)}`;
+
       fb.innerHTML = `
         <div class="row space-between" style="align-items:center;">
           <div class="row" style="gap:8px;">
             ${isCorrect
               ? `<span class="badge ok" style="font-size:13px; padding:5px 12px;">⭕ 正解！（${esc(timeStr)} ${timed && isFast ? "⚡即答" : isSlow ? "🐢想起遅延" : ""}）</span>`
               : `<span class="badge x" style="font-size:13px; padding:5px 12px;">❌ 不正解（${esc(timeStr)}）｜ 正解: ${esc(mcq.options[mcq.answer].text)}</span>`}
-            ${recordedTag && ERR_TAG_META[recordedTag] ? `<span class="badge ${ERR_TAG_META[recordedTag].cls}">記録: ${esc(ERR_TAG_META[recordedTag].label)}</span>` : ""}
-            <span class="muted" style="font-size:12px;">SRS自動反映: <strong>${esc(srsLabel)}</strong></span>
+            ${!focus && recordedTag && ERR_TAG_META[recordedTag] ? `<span class="badge ${ERR_TAG_META[recordedTag].cls}">記録: ${esc(ERR_TAG_META[recordedTag].label)}</span>` : ""}
+            ${!focus ? `<span class="muted" style="font-size:12px;">SRS自動反映: <strong>${esc(srsLabel)}</strong></span>` : ""}
           </div>
           <button id="mcqSpkWordBtn" style="font-size:12px;">🔊 ${esc(w.w)} を発音</button>
         </div>
 
-        <div class="phrase-box" style="flex-direction:column; gap:4px;">
-          <div style="font-weight:800; font-size:14.5px;">💡 1行解説：${esc(mcq.why)}</div>
-          ${mcq.trap ? `<div style="font-size:13px; color:var(--x-fg); font-weight:700;">${esc(mcq.trap)}</div>` : ""}
-          <div class="muted" style="font-size:12.5px;">見出し語：<strong>${esc(w.w)}</strong>（${esc(w.m)}）</div>
-        </div>
-
-        ${renderErrTagTogglesHtml(w.id)}
-        ${renderPatternHtml(w.pt)}
-        ${renderMergedHookPanelHtml(w.id, true)}
+        ${focus ? renderQuizDetailsHtml(mcqDetailsInner) : mcqDetailsInner}
 
         <div class="row" style="justify-content:flex-end; margin-top:4px;">
           <button id="mcqNextBtn" class="primary" style="min-width:190px; padding:12px 24px; font-size:15px;">${loopState.idx + 1 >= loopState.deck.length ? "📊 周回サマリーを見る ▶" : "次の問題へ ▶"}</button>
@@ -5407,7 +5511,7 @@ const EMBEDDED_BUNDLE = null;
   });
 
   document.addEventListener("keydown", e => {
-    if (!document.getElementById("tab-loop").classList.contains("active")) return;
+    if (!document.getElementById("tab-loop").classList.contains("active") && !isQuizFocusMode("loop")) return;
     if (isTypingOrModalOpen(e)) return;
     if (loopState.finished) return;
     if (!loopState.started) {
@@ -5457,11 +5561,21 @@ const EMBEDDED_BUNDLE = null;
 
   // --- Tabs ---
   function switchTab(name) {
-    if (name !== "study" && sessionStarted) { sessionStarted = false; stopLatency(); }
-    if (name !== "loop" && loopState.started) { loopState.started = false; stopLoopTimer(); }
-    if (name !== "pquiz" && pqStarted) { pqStarted = false; stopPqTimer(); }
+    if (name !== "study" && !(name === "quiz" && quizSource === "study") && sessionStarted) { sessionStarted = false; stopLatency(); }
+    if (name !== "loop" && !(name === "quiz" && quizSource === "loop") && loopState.started) { loopState.started = false; stopLoopTimer(); }
+    if (name !== "pquiz" && !(name === "quiz" && quizSource === "pquiz") && pqStarted) { pqStarted = false; stopPqTimer(); }
+    if (name !== "quiz") {
+      const qArea = document.getElementById("quizCardArea");
+      if (qArea) qArea.innerHTML = "";
+    }
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
     document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${name}`));
+    if (name === "quiz") {
+      document.querySelectorAll("#quizSourceBar .mode-pill").forEach(b => b.classList.toggle("active", b.dataset.qsrc === quizSource));
+      if (quizSource === "study") renderStudy();
+      else if (quizSource === "loop") { if (!loopState.initialized) buildLoopSession(); else renderLoopTab(); }
+      else if (quizSource === "pquiz") { if (!pqDeck.length && !pqStarted) buildPqDeck(pqFilter); else renderPatternQuiz(); }
+    }
     if (name === "study") renderStudy();
     if (name === "loop") { if (!loopState.initialized) buildLoopSession(); else renderLoopTab(); }
     if (name === "pquiz") { if (!pqDeck.length && !pqStarted) buildPqDeck(pqFilter); else renderPatternQuiz(); }
@@ -5471,6 +5585,16 @@ const EMBEDDED_BUNDLE = null;
     if (name === "wiki") renderWikiTab();
   }
   document.querySelectorAll(".nav-tab").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  document.querySelectorAll("#quizSourceBar .mode-pill").forEach(b => b.addEventListener("click", () => {
+    const src = b.dataset.qsrc;
+    if (!src || src === quizSource) return;
+    if (quizSource === "study" && sessionStarted) { sessionStarted = false; stopLatency(); }
+    if (quizSource === "loop" && loopState.started) { loopState.started = false; stopLoopTimer(); }
+    if (quizSource === "pquiz" && pqStarted) { pqStarted = false; stopPqTimer(); }
+    quizSource = src;
+    switchTab("quiz");
+  }));
+  document.getElementById("quizGoSetupBtn")?.addEventListener("click", () => switchTab(quizSource));
   document.querySelectorAll("#modeBar .mode-pill").forEach(b => b.addEventListener("click", () => buildQueue(b.dataset.mode)));
 
   function bootApp() {

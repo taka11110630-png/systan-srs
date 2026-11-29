@@ -107,3 +107,7 @@ Every Survey feature and verified bug is assigned a milestone (zero unassigned e
 - Command: `python3 tests/run_e2e.py` (optional `--tier 1|2|3|4|all`, default `all`), exit code `0` on 100% pass.
 - Serves `/home/antigravity/taka11110630-png/systan-srs` on `127.0.0.1:0` (ephemeral port) and uses Playwright + `/usr/bin/google-chrome` headless.
 - Synthetic fixtures only inside `tests/fixtures/` (BYO safe); optional read-only external integration check using `/tmp/drive_notes/systan_data.json` and `/home/antigravity/private/systan_ai_pack.json` when those files exist on disk.
+
+## Development Rules
+- **作業完了時のコミット必須**: 実装・テスト完了後は、最後に必ず `git status` で変更を確認し、`git commit`（および指示・運用に応じて `git push`）まで完了させること。
+

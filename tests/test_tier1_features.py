@@ -1060,6 +1060,52 @@ def test_T1_45_theme_toggle_persists_across_reload(env: TestEnv) -> None:
         s.assert_no_errors()
 
 
+def test_T1_46_quiz_only_focus_tab(env: TestEnv) -> None:
+    """Dedicated '🎯 問題だけ' tab isolates quiz cards across Study, Loop, and Pattern Quiz, hides patterns in Study/Loop, and folds details."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # 1. Switch to 🎯 問題だけ tab (Study source by default)
+        switch_tab(s.page, "quiz")
+        s.page.locator("#quizCardArea #startSessionBtn").click()
+        s.page.locator("#quizCardArea #revealBtn").wait_for(state="visible")
+        s.page.locator("#quizCardArea #revealBtn").click()
+        s.page.locator("#quizCardArea #answerArea").wait_for(state="visible")
+
+        # Pattern box must be hidden in quiz-only Study mode, and details collapsed by default
+        assert s.page.locator("#quizCardArea .pattern-box").count() == 0, "Pattern box should not render in quiz-only Study mode"
+        details = s.page.locator("#quizCardArea details.quiz-details")
+        assert details.count() == 1 and not details.evaluate("el => el.open"), "Details should be collapsed by default"
+        details.locator("summary").click()
+        assert details.evaluate("el => el.open"), "Details should open on summary click"
+        s.page.locator("#quizCardArea #gradeOk").click()
+
+        # 2. Switch to Loop source inside 🎯 問題だけ tab
+        s.page.locator("#quizSourceBar button[data-qsrc='loop']").click()
+        s.page.locator("#quizCardArea #loopStartBtn").click()
+        s.page.locator("#quizCardArea #lfRevealBtn").wait_for(state="visible")
+        assert s.page.locator("#quizCardArea .skeleton-wrap").count() == 0, "Skeleton wrap should not render in quiz-only Loop mode"
+        s.page.locator("#quizCardArea #lfRevealBtn").click()
+        s.page.locator("#quizCardArea #lfAnsArea").wait_for(state="visible")
+        assert s.page.locator("#quizCardArea .pattern-box").count() == 0, "Pattern box should not render in quiz-only Loop mode"
+        s.page.locator("#quizCardArea #lfGradeOk").click()
+
+        # 3. Switch to Pattern Quiz source inside 🎯 問題だけ tab
+        s.page.locator("#quizSourceBar button[data-qsrc='pquiz']").click()
+        s.page.locator("#quizCardArea #pqStartBtn").click()
+        s.page.locator("#quizCardArea #pqRevealBtn").wait_for(state="visible")
+        s.page.locator("#quizCardArea #pqRevealBtn").click()
+        s.page.locator("#quizCardArea #pqAnsArea").wait_for(state="visible")
+        s.page.locator("#quizCardArea #pqGOk").click()
+
+        # 4. Mobile viewport check on #tab-quiz
+        s.page.set_viewport_size({"width": 390, "height": 844})
+        s.page.wait_for_timeout(100)
+        overflow = s.page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+        assert not overflow, "Horizontal overflow detected on #tab-quiz in mobile viewport"
+        s.assert_no_errors()
+
+
 TESTS: list[tuple[str, Callable[[TestEnv], None]]] = [
     ("T1-01", test_T1_01_onboarding_empty_state_byo),
     ("T1-02", test_T1_02_byo_bundle_upload_boots_app),
@@ -1106,4 +1152,10 @@ TESTS: list[tuple[str, Callable[[TestEnv], None]]] = [
     ("T1-43", test_T1_43_explorer_search_modal_and_wiki_markdown),
     ("T1-44", test_T1_44_repo_byo_hygiene_and_gitignore),
     ("T1-45", test_T1_45_theme_toggle_persists_across_reload),
+    ("T1-46", test_T1_46_quiz_only_focus_tab),
 ]
+
+
+def _unused():
+    pass
+
