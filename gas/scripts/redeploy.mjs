@@ -73,7 +73,7 @@ if (!deploymentId || deploymentId === "YOUR_DEPLOYMENT_ID_HERE") {
 }
 
 console.log("[1/2] Pushing gas/src to Apps Script...");
-runClasp(["push"]);
+runClasp(["push", "--force"]);
 
 console.log(`[2/2] Updating deployment ${deploymentId}...`);
 runClasp(["deploy", "-i", deploymentId, "-d", description]);

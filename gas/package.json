@@ -9,6 +9,7 @@
     "logout": "clasp logout",
     "whoami": "clasp show-authorized-user",
     "setup": "node scripts/setup.mjs",
+    "create": "node scripts/create.mjs",
     "status": "clasp status",
     "pull": "clasp pull",
     "push": "clasp push",
@@ -17,7 +18,8 @@
     "deploy": "clasp deploy",
     "redeploy": "node scripts/redeploy.mjs",
     "versions": "clasp versions",
-    "logs": "clasp logs"
+    "logs": "clasp logs",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@google/clasp": "^3.4.1"

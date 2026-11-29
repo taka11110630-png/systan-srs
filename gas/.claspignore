@@ -1,7 +1,8 @@
-# Ignore everything by default, then allow only GAS source files under src/
+# Patterns are relative to rootDir (./src) in clasp v3.
+# Ignore everything by default, then allow only GAS source files.
 **/**
-!src/**/*.js
-!src/**/*.gs
-!src/**/*.ts
-!src/**/*.html
-!src/appsscript.json
+!*.js
+!*.gs
+!*.ts
+!*.html
+!appsscript.json

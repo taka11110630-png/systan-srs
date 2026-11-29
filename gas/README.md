@@ -4,12 +4,42 @@
 
 ## 構成
 
-- `gas/src/` — GAS のソースコード（`*.js` / `*.gs` / `appsscript.json`）格納先
+- `gas/src/` — GAS のソースコード格納先
+  - `gas/src/Code.js` — 英単語アプリ用 **SystanAutoSync**（Drive 自動同期 API。GAS 上では `Code.gs`）
+  - `gas/src/appsscript.json` — マニフェスト（ウェブアプリ公開設定：自分として実行／全員アクセス）
 - `gas/.claspignore` — `src/` 配下の GAS ファイルのみを push 対象にする設定
 - `gas/.clasp.json.example` — `.clasp.json` のテンプレート（実ファイルは `.gitignore` 済み）
-- `gas/.env.example` — 既存ウェブアプリ再デプロイ用 `GAS_DEPLOYMENT_ID` のテンプレート（`.env` は `.gitignore` 済み）
+- `gas/.env.example` — `GAS_DEPLOYMENT_ID` / `GAS_URL` / `GAS_KEY` のテンプレート（`.env` は `.gitignore` 済み）
 - `gas/scripts/setup.mjs` — 既存 GAS のスクリプト ID を `.clasp.json` に紐づけるヘルパー
+- `gas/scripts/create.mjs` — 新規 GAS プロジェクトを作成して紐づけるヘルパー（`src/` を上書きしない）
 - `gas/scripts/redeploy.mjs` — `push` → 既存デプロイ ID を維持したまま再デプロイするヘルパー
+- `gas/scripts/smoke.mjs` — デプロイ済みウェブアプリをアプリと同じ方法で叩いて疎通確認
+
+---
+
+## 🚀 英単語アプリとの連携クイックスタート
+
+アプリ（`index.html`）の「☁️ 自動同期」は以下の API を使います。`gas/src/Code.js` はこれと完全互換です。
+
+| リクエスト | 用途 |
+|---|---|
+| `GET ?action=init&key=...` | 初回：単語データ `systan_data.json` ＋学習履歴を取得 |
+| `GET ?action=state&key=...` | 起動時：最新の学習履歴を取得 |
+| `POST {key, state, summaryMd}` | 回答 2.5 秒後：履歴と進捗サマリーを Drive の `ops` に保存 |
+| `GET ?action=ping&key=...` | CLI 疎通確認用 |
+
+```bash
+cd gas
+npm run login:remote        # 1. Google ログイン（初回のみ）
+npm run create              # 2. 新規 GAS プロジェクト作成（既存なら: npm run setup -- <ID>）
+npm run push:force          # 3. Code.gs / appsscript.json を反映（マニフェスト上書き確認を自動承認）
+#    → GAS エディタ（npx clasp open-script）でスクリプトプロパティ SYNC_KEY を設定し、
+#      doGet を一度「実行」して Drive 権限を承認
+npm run deploy -- -d "v1"   # 4. ウェブアプリとしてデプロイ → 表示された ID を .env の GAS_DEPLOYMENT_ID へ
+npm run smoke               # 5. .env に GAS_URL / GAS_KEY を書いて疎通確認
+```
+
+最後にアプリの「☁️ 自動同期」に `GAS_URL` と合言葉を入力すれば連携完了です。以降のコード修正は `npm run redeploy` で **URL を変えずに** 反映されます。
 
 ---
 
