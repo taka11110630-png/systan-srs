@@ -150,6 +150,8 @@
   .container { max-width: 980px; margin: 0 auto; padding: 16px 14px 56px; }
   .tab-panel { display: none; }
   .tab-panel.active { display: block; }
+  .tab-panel.stack.active { display: flex; }
+  .tab-panel:not(.active) { display: none; }
 
   .card {
     background: var(--surface); border: 1px solid var(--border);
@@ -510,6 +512,75 @@
     color: var(--accent); margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
   }
   .quiz-details-body { display: flex; flex-direction: column; gap: 10px; }
+
+  /* Full-Screen Focus Study Overlay (body.focus-study-active) */
+  .focus-topbar {
+    display: none;
+    position: fixed; top: 0; left: 0; right: 0; z-index: 40;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding-top: env(safe-area-inset-top);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+  }
+  .focus-topbar-row {
+    max-width: 720px; margin: 0 auto; height: 48px; padding: 0 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .focus-exit-btn {
+    font-size: 13px; font-weight: 700; padding: 6px 10px; min-height: 34px;
+    border-radius: 9px; flex-shrink: 0;
+  }
+  .focus-title-wrap {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    min-width: 0; flex: 1; text-align: center;
+  }
+  .focus-mode-title {
+    font-size: 13px; font-weight: 700; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .focus-progress-text {
+    font-size: 12px; font-weight: 700; color: var(--accent);
+    background: var(--accent-soft); padding: 2px 8px; border-radius: 999px;
+    flex-shrink: 0; font-variant-numeric: tabular-nums;
+  }
+  .focus-topbar-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; min-width: 58px; justify-content: flex-end; }
+  .focus-undo-btn { font-size: 12px; padding: 5px 9px; min-height: 32px; border-radius: 9px; }
+  .focus-progress-track { width: 100%; height: 3px; background: var(--surface-2); overflow: hidden; }
+  .focus-progress-fill { height: 100%; background: var(--accent); transition: width 0.25s ease; }
+
+  body.focus-study-active .topbar { display: none !important; }
+  body.focus-study-active .focus-topbar { display: block; }
+  body.focus-study-active #appMain.container {
+    max-width: 720px;
+    padding-top: calc(64px + env(safe-area-inset-top));
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+    min-height: 100dvh;
+  }
+  body.focus-study-active #tab-study > :not(#studyCardArea),
+  body.focus-study-active #tab-loop > :not(#loopCardArea),
+  body.focus-study-active #tab-pquiz > :not(#pqCardArea),
+  body.focus-study-active #tab-quiz .quiz-bar {
+    display: none !important;
+  }
+  @media (max-width: 680px) {
+    body.focus-study-active #appMain.container {
+      padding-left: 10px; padding-right: 10px;
+      padding-top: calc(60px + env(safe-area-inset-top));
+      padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    }
+    body.focus-study-active #preFlipActions,
+    body.focus-study-active #pqPreBtns,
+    body.focus-study-active #lfPreBtns,
+    body.focus-study-active .grade-bar {
+      position: sticky;
+      bottom: calc(8px + env(safe-area-inset-bottom));
+      z-index: 25;
+      background: var(--surface);
+      padding: 8px 6px 4px;
+      border-top: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 -4px 14px rgba(0,0,0,0.08);
+    }
+  }
 </style>
 </head>
 <body>
@@ -539,6 +610,22 @@
     </div>
   </div>
 </header>
+
+<div id="focusTopbar" class="focus-topbar" role="region" aria-label="学習集中バー">
+  <div class="focus-topbar-row">
+    <button id="focusExitBtn" class="ghost focus-exit-btn" type="button" title="一時停止して戻る">✕ 戻る</button>
+    <div class="focus-title-wrap">
+      <span id="focusModeTitle" class="focus-mode-title"></span>
+      <span id="focusProgressText" class="focus-progress-text mono"></span>
+    </div>
+    <div class="focus-topbar-right">
+      <button id="focusUndoBtn" class="ghost focus-undo-btn" type="button" style="display:none;" disabled>↩ 戻す</button>
+    </div>
+  </div>
+  <div class="focus-progress-track">
+    <div id="focusProgressFill" class="focus-progress-fill" style="width:0%;"></div>
+  </div>
+</div>
 
 <!-- TABLET SHELL ONBOARDING (only shown when no data loaded yet) -->
 <section id="onboardingScreen" class="container onboard-wrap" style="display:none;">
@@ -1490,6 +1577,92 @@ const EMBEDDED_BUNDLE = null;
     switchTab("quiz");
   }
 
+  let focusSavedScrollY = null;
+  function getActiveStudySource() {
+    const activeTab = document.querySelector(".nav-tab.active")?.dataset.tab || "study";
+    if (activeTab === "quiz") return quizSource;
+    if (activeTab === "study" || activeTab === "loop" || activeTab === "pquiz") return activeTab;
+    return null;
+  }
+  function syncFocusOverlay() {
+    const src = getActiveStudySource();
+    let active = false;
+    let title = "";
+    let cur = 0;
+    let total = 0;
+
+    if (src === "study" && typeof sessionStarted !== "undefined" && sessionStarted && sessionQueue.length > 0 && sessionIndex < sessionQueue.length) {
+      active = true;
+      title = (typeof customBatchLabel !== "undefined" && customBatchLabel) || (typeof MODE_LABELS !== "undefined" && MODE_LABELS[currentMode]) || "今日の復習";
+      cur = sessionIndex + 1;
+      total = sessionQueue.length;
+    } else if (src === "loop" && typeof loopState !== "undefined" && loopState.started && !loopState.finished && loopState.setWords.length > 0) {
+      active = true;
+      const fmtMap = { en2ja: "英→日", ja2en: "日→英", mcq: "4択", workshop: "記憶フック工房" };
+      if (loopState.style === "spiral") {
+        const curFmt = loopState.deck[loopState.idx]?.fmt || "en2ja";
+        title = `Round ${loopState.round}/4: ${fmtMap[curFmt] || ""}`;
+      } else {
+        title = fmtMap[loopState.singleFmt] || "周回特訓";
+      }
+      total = Math.max(1, loopState.deck.length);
+      cur = Math.min(total, loopState.idx + 1);
+    } else if (src === "pquiz" && typeof pqStarted !== "undefined" && pqStarted && pqDeck.length > 0 && pqIdx < pqDeck.length) {
+      active = true;
+      title = pqDir === "en2ja" ? "型 → 日本語" : pqDir === "ja2en" ? "日本語 → 型" : "型 ⇔ 日本語";
+      cur = pqIdx + 1;
+      total = pqDeck.length;
+    }
+
+    const wasActive = document.body.classList.contains("focus-study-active");
+    document.body.classList.toggle("focus-study-active", active);
+    if (active && !wasActive) {
+      focusSavedScrollY = window.scrollY;
+      window.scrollTo(0, 0);
+    } else if (!active && wasActive && focusSavedScrollY !== null) {
+      const y = focusSavedScrollY;
+      focusSavedScrollY = null;
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+
+    if (active) {
+      const titleEl = document.getElementById("focusModeTitle");
+      const progEl = document.getElementById("focusProgressText");
+      const fillEl = document.getElementById("focusProgressFill");
+      const undoEl = document.getElementById("focusUndoBtn");
+      if (titleEl) titleEl.textContent = title;
+      if (progEl) progEl.textContent = `${cur} / ${total}`;
+      if (fillEl) fillEl.style.width = `${Math.min(100, Math.round((cur / Math.max(1, total)) * 100))}%`;
+      if (undoEl) {
+        if (src === "study") {
+          undoEl.style.display = "";
+          undoEl.disabled = !undoStack.length;
+        } else {
+          undoEl.style.display = "none";
+        }
+      }
+    }
+  }
+  function exitFocusStudy() {
+    const src = getActiveStudySource();
+    if (src === "study" && sessionStarted) {
+      sessionStarted = false;
+      stopLatency();
+      renderStudy();
+    } else if (src === "loop" && typeof loopState !== "undefined" && loopState.started) {
+      flushDebouncedSave();
+      loopState.started = false;
+      stopLoopTimer();
+      renderLoopTab();
+    } else if (src === "pquiz" && typeof pqStarted !== "undefined" && pqStarted) {
+      pqStarted = false;
+      stopPqTimer();
+      renderPatternQuiz();
+    } else {
+      syncFocusOverlay();
+    }
+  }
+
   function refreshActiveView() {
     const activeTab = document.querySelector(".nav-tab.active")?.dataset.tab || "study";
     tickOneHourTimer();
@@ -1853,10 +2026,12 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("statHookInfo").textContent = `型 ${patCnt}語 / 意味グループ ${synCnt}種`;
     document.getElementById("brandSub").textContent = `全${allWords.length}語｜意味グループ ${synCnt}種・型 ${patCnt}語`;
     document.getElementById("undoBtn").disabled = undoStack.length === 0;
+    const fUndo = document.getElementById("focusUndoBtn");
+    if (fUndo) fUndo.disabled = undoStack.length === 0;
   }
 
   function renderStudy() {
-    stopLatency(); renderStats();
+    stopLatency(); renderStats(); syncFocusOverlay();
     const focus = isQuizFocusMode("study");
     const area = getActiveHost("study");
     const metaEl = document.getElementById("queueMeta");
@@ -2819,7 +2994,7 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function renderPatternQuiz() {
-    stopPqTimer();
+    stopPqTimer(); syncFocusOverlay();
     if (!patPairs.length) buildPatternPairs();
     const focus = isQuizFocusMode("pquiz");
     const host = getActiveHost("pquiz");
@@ -4099,7 +4274,7 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function renderLoopTab() {
-    stopLoopTimer();
+    stopLoopTimer(); syncFocusOverlay();
     updateExtStatusBadge();
     renderSpiralStepper();
     if (loopState.aiPanelOpen) renderAiAssistantPanel();
@@ -5583,8 +5758,20 @@ const EMBEDDED_BUNDLE = null;
     if (name === "schedule") renderSchedule();
     if (name === "explorer") { renderHeatmap(); renderWordList(); }
     if (name === "wiki") renderWikiTab();
+    syncFocusOverlay();
   }
   document.querySelectorAll(".nav-tab").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  document.getElementById("focusExitBtn")?.addEventListener("click", exitFocusStudy);
+  document.getElementById("focusUndoBtn")?.addEventListener("click", () => document.getElementById("undoBtn")?.click());
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && document.body.classList.contains("focus-study-active")) {
+      const modalOpen = document.getElementById("modalBg")?.classList.contains("open");
+      if (!modalOpen && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        exitFocusStudy();
+      }
+    }
+  });
   document.querySelectorAll("#quizSourceBar .mode-pill").forEach(b => b.addEventListener("click", () => {
     const src = b.dataset.qsrc;
     if (!src || src === quizSource) return;

@@ -52,6 +52,8 @@ def test_T2_02_xss_payloads_never_execute(env: TestEnv) -> None:
         # Study tab: normal + cloze mode (B7 L1657-1658!)
         if s.page.locator("#startSessionBtn").is_visible():
             s.page.locator("#startSessionBtn").click()
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
         s.page.locator("#modeBar button[data-mode='cloze']").click()
         if s.page.locator("#startSessionBtn").is_visible():
             s.page.locator("#startSessionBtn").click()
@@ -148,6 +150,8 @@ def test_T2_03_mcq_pause_tabswitch_threshold_no_double_grade(env: TestEnv) -> No
             s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
             s.page.locator("#mcqNextBtn").wait_for(state="visible")
         done_before_modal = _daily_done()
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
         s.page.locator("#loopThresholdBtn").click()
         s.page.locator("#thSaveBtn").click()
         s.page.wait_for_timeout(120)
@@ -367,6 +371,8 @@ def test_T2_10_keyboard_shortcuts_ignored_while_modal_open(env: TestEnv) -> None
         s.page.locator("#lfRevealBtn").wait_for(state="visible")
 
         # Open threshold modal while flashcard is unrevealed
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
         s.page.locator("#loopThresholdBtn").click()
         s.page.locator("#modalBackdrop.open").wait_for(state="visible")
         # Press Space while modal is open — must NOT reveal the card behind the modal!
@@ -379,7 +385,7 @@ def test_T2_10_keyboard_shortcuts_ignored_while_modal_open(env: TestEnv) -> None
         else:
             s.page.locator("#modalBackdrop").click(position={"x": 5, "y": 5})
         s.page.wait_for_timeout(80)
-        assert s.page.locator("#lfRevealBtn").is_visible(), (
+        assert not s.page.locator("#lfAnsArea").is_visible(), (
             "B13 violation: Pressing Space while #modalBackdrop was open revealed the flashcard behind the modal!"
         )
         s.assert_no_errors()

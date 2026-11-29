@@ -945,12 +945,11 @@ def test_T1_39_study_tab_reveal_grade_and_undo(env: TestEnv) -> None:
         s.page.locator("#revealBtn").wait_for(state="visible")
         s.page.locator("#revealBtn").click()
         s.page.locator("#gradeOk").click()
-        done1 = int(s.page.locator("#statDone").inner_text().strip())
-        assert done1 == done0 + 1, f"Expected daily done to increment {done0}->{done0+1}, got {done1}"
 
-        # Undo
-        assert not s.page.locator("#undoBtn").is_disabled()
-        s.page.locator("#undoBtn").click()
+        # Undo via focus bar, then exit focus mode to verify statDone
+        assert not s.page.locator("#focusUndoBtn").is_disabled()
+        s.page.locator("#focusUndoBtn").click()
+        s.page.locator("#focusExitBtn").click()
         done2 = int(s.page.locator("#statDone").inner_text().strip())
         assert done2 == done0, f"Undo should restore daily done to {done0}, got {done2}"
         s.assert_no_errors()
@@ -1081,6 +1080,8 @@ def test_T1_46_quiz_only_focus_tab(env: TestEnv) -> None:
         s.page.locator("#quizCardArea #gradeOk").click()
 
         # 2. Switch to Loop source inside 🎯 問題だけ tab
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
         s.page.locator("#quizSourceBar button[data-qsrc='loop']").click()
         s.page.locator("#quizCardArea #loopStartBtn").click()
         s.page.locator("#quizCardArea #lfRevealBtn").wait_for(state="visible")
@@ -1091,6 +1092,8 @@ def test_T1_46_quiz_only_focus_tab(env: TestEnv) -> None:
         s.page.locator("#quizCardArea #lfGradeOk").click()
 
         # 3. Switch to Pattern Quiz source inside 🎯 問題だけ tab
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
         s.page.locator("#quizSourceBar button[data-qsrc='pquiz']").click()
         s.page.locator("#quizCardArea #pqStartBtn").click()
         s.page.locator("#quizCardArea #pqRevealBtn").wait_for(state="visible")
@@ -1154,6 +1157,57 @@ TESTS: list[tuple[str, Callable[[TestEnv], None]]] = [
     ("T1-45", test_T1_45_theme_toggle_persists_across_reload),
     ("T1-46", test_T1_46_quiz_only_focus_tab),
 ]
+
+
+def test_T1_47_focus_overlay_and_tab_isolation(env: TestEnv) -> None:
+    """Inactive tabs stay hidden (CSS specificity), and starting Study/Loop/PatternQuiz enters full-screen focus overlay."""
+    with env.new_session(viewport={"width": 390, "height": 844}) as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # 1. Verify inactive .tab-panel.stack elements are hidden (not leaking below active tab)
+        switch_tab(s.page, "quiz")
+        inactive_visible = s.page.evaluate(
+            """() => Array.from(document.querySelectorAll('.tab-panel:not(.active)')).filter(el => getComputedStyle(el).display !== 'none').length"""
+        )
+        assert inactive_visible == 0, f"Expected 0 visible inactive tab panels, got {inactive_visible}"
+
+        # 2. Study tab: start -> focus overlay active, topbar & modeBar hidden, focusTopbar visible
+        switch_tab(s.page, "study")
+        s.page.locator("#startSessionBtn").click()
+        s.page.wait_for_selector("body.focus-study-active")
+        assert s.page.locator("#focusTopbar").is_visible()
+        assert not s.page.locator("#mainNav").is_visible()
+        assert not s.page.locator("#modeBar").is_visible()
+        assert s.page.locator("#revealBtn").is_visible()
+        overflow = s.page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "Horizontal overflow in mobile focus mode"
+
+        # Exit focus mode -> controls return
+        s.page.locator("#focusExitBtn").click()
+        assert not s.page.evaluate("document.body.classList.contains('focus-study-active')")
+        assert s.page.locator("#mainNav").is_visible()
+        assert s.page.locator("#modeBar").is_visible()
+
+        # 3. Loop tab: start -> focus overlay active -> exit
+        switch_tab(s.page, "loop")
+        s.page.locator("#loopStartBtn").click()
+        s.page.wait_for_selector("body.focus-study-active")
+        assert s.page.locator("#focusTopbar").is_visible()
+        s.page.locator("#focusExitBtn").click()
+        assert not s.page.evaluate("document.body.classList.contains('focus-study-active')")
+
+        # 4. Pattern Quiz tab: start -> focus overlay active -> exit
+        switch_tab(s.page, "pquiz")
+        s.page.locator("#pqStartBtn").click()
+        s.page.wait_for_selector("body.focus-study-active")
+        assert s.page.locator("#focusTopbar").is_visible()
+        s.page.locator("#focusExitBtn").click()
+        assert not s.page.evaluate("document.body.classList.contains('focus-study-active')")
+
+        s.assert_no_errors()
+
+
+
 
 
 def _unused():

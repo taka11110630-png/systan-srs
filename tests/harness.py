@@ -305,6 +305,9 @@ def boot_with_synthetic(page: Page, base_url: str, bundle_name: str = "synthetic
 
 
 def switch_tab(page: Page, tab_name: str) -> None:
+    exit_btn = page.locator("#focusExitBtn")
+    if exit_btn.is_visible():
+        exit_btn.click()
     btn = page.locator(f"#mainNav button[data-tab='{tab_name}']")
     assert btn.count() == 1, f"Missing nav tab button for data-tab='{tab_name}'"
     btn.click()
@@ -312,6 +315,9 @@ def switch_tab(page: Page, tab_name: str) -> None:
 
 
 def open_ai_panel(page: Page) -> None:
+    exit_btn = page.locator("#focusExitBtn")
+    if exit_btn.is_visible():
+        exit_btn.click()
     panel = page.locator("#loopAiPanel")
     if not panel.is_visible():
         page.locator("#loopToggleAiBtn").click()
