@@ -1213,3 +1213,112 @@ def test_T1_47_focus_overlay_and_tab_isolation(env: TestEnv) -> None:
 def _unused():
     pass
 
+
+def test_T1_47_gemini_auto_assist_mocked_flow(env: TestEnv) -> None:
+    """Gemini auto-assist sends minimal payload via GAS, saves reviews to IDB, renders hidden-answer mini-quiz, and handles errors safely."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # 1. Without GAS configured, clicking #gemRunBtn shows safe guidance error without crashing
+        switch_tab(s.page, "loop")
+        open_ai_panel(s.page)
+        s.page.locator("#gemRunBtn").click()
+        s.page.locator("#gemErrorBox").wait_for(state="visible")
+        assert "GAS連携が未設定" in s.page.locator("#gemErrorBox").inner_text()
+
+        # 2. Configure mock GAS endpoint and intercept requests
+        captured_payloads = []
+        mock_gas_url = "https://script.google.com/macros/s/MOCK_DEPLOY_ID/exec"
+
+        def handle_gas(route):
+            req = route.request
+            if req.method == "GET" and "action=ping" in req.url:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body='{"ok":true,"version":"1.2.0","geminiConfigured":true,"geminiModel":"gemini-2.5-flash"}',
+                )
+                return
+            if req.method == "POST":
+                import json
+                body = json.loads(req.post_data or "{}")
+                captured_payloads.append(body)
+                if body.get("action") == "gemini_assist":
+                    words = (body.get("payload") or {}).get("words") or []
+                    first = words[0]
+                    resp = {
+                        "ok": True,
+                        "model": "gemini-2.5-flash",
+                        "generatedAt": "2026-11-30T20:00:00.000Z",
+                        "batchId": "gem-test-1",
+                        "pack": {
+                            "version": "1.0",
+                            "generatedAt": "2026-11-30T20:00:00.000Z",
+                            "model": "gemini-2.5-flash",
+                            "summary": "他動詞と前置詞の使い分けに注意。",
+                            "items": [
+                                {
+                                    "wid": first["wid"],
+                                    "word": first["word"],
+                                    "meaning": first.get("meaning", ""),
+                                    "memo": "直後に目的語を置く他動詞。",
+                                    "confusion_point": "about を入れないよう注意。",
+                                    "check_phrase": f"{first['word']} the plan",
+                                    "hook": {"kn": "テストフック", "et": "", "mn": "直結イメージ", "co": "直接"},
+                                    "mini_quiz": {
+                                        "family": "transitive_trap",
+                                        "level": "national",
+                                        "stem": "We should (    ) the plan carefully.",
+                                        "ja": "私たちは計画を慎重に議論すべきだ。",
+                                        "choices": [first["word"], f"{first['word']} about", "talk", "speak"],
+                                        "answer": 0,
+                                        "why": "他動詞のため前置詞は不要。",
+                                        "trap": "⚠️ 前置詞を付けない",
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps(resp))
+                    return
+            route.fulfill(status=200, content_type="application/json", body='{"ok":true}')
+
+        s.page.route("https://script.google.com/**", handle_gas)
+
+        # Configure GAS in Wiki tab and verify Gemini ping
+        switch_tab(s.page, "wiki")
+        s.page.locator("#syncUrlInput").fill(mock_gas_url)
+        s.page.locator("#syncKeyInput").fill("test-secret")
+        s.page.locator("#syncSavePullBtn").click()
+        s.page.locator("#syncGeminiCheckBtn").click()
+        s.page.wait_for_function(
+            "() => (document.getElementById('syncGeminiStatus')?.textContent || '').includes('gemini-2.5-flash')"
+        )
+
+        # 3. Trigger Gemini auto-assist in Loop tab
+        switch_tab(s.page, "loop")
+        open_ai_panel(s.page)
+        s.page.locator("#gemCountSel").select_option("3")
+        s.page.locator("#gemRunBtn").click()
+
+        # Verify minimal payload sent (only 3 words, not full bundle)
+        s.page.wait_for_function("() => !!document.querySelector('.gem-quiz-box')")
+        gem_posts = [p for p in captured_payloads if p.get("action") == "gemini_assist"]
+        assert len(gem_posts) == 1
+        assert len(gem_posts[0]["payload"]["words"]) <= 3
+
+        # Answer is hidden until user clicks a choice
+        ans_box = s.page.locator("#gemAns-0")
+        assert not ans_box.is_visible()
+        s.page.locator(".gem-choice-btn[data-qidx='0'][data-cidx='0']").click()
+        assert ans_box.is_visible()
+        assert "正解" in ans_box.inner_text()
+
+        # 4. Reload page and verify IDB persistence of aiReviews
+        s.page.reload()
+        s.page.locator("#tab-study").wait_for(state="visible")
+        switch_tab(s.page, "loop")
+        open_ai_panel(s.page)
+        assert s.page.locator(".gem-quiz-box").count() >= 1
+        s.assert_no_errors()
+

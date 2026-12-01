@@ -1029,9 +1029,11 @@
         <button id="syncSavePullBtn" class="primary">保存して今すぐ同期</button>
         <button id="syncManualPushBtn">☁️ 手動でDriveへアップロード</button>
         <button id="syncCopyMagicUrlBtn">🔗 他端末用ワンタップ設定URLをコピー</button>
+        <button id="syncGeminiCheckBtn">🤖 Gemini API 接続確認</button>
         <button id="syncDisableBtn" class="ghost" style="color:var(--x-fg);">自動同期をOFF</button>
       </div>
       <div id="syncStatusText" class="muted" style="font-size:12px;">未設定（オフラインローカル保存のみ）</div>
+      <div id="syncGeminiStatus" class="muted" style="font-size:12px;"></div>
     </div>
 
     <div class="card stack">
@@ -1197,6 +1199,54 @@ const EMBEDDED_BUNDLE = null;
       }
     } catch (__) {}
     return { hooks: {}, cloze: [] };
+  }
+
+  let aiReviews = { version: 1, batches: [] };
+  function normalizeAiReviewsStore(storeObj) {
+    const rawBatches = (storeObj && Array.isArray(storeObj.batches)) ? storeObj.batches : [];
+    const batches = rawBatches
+      .filter(b => b && typeof b === "object" && Array.isArray(b.items) && b.items.length)
+      .slice(0, 20);
+    return { version: 1, batches };
+  }
+  async function saveAiReviewsToIDB(storeObj) {
+    const clean = normalizeAiReviewsStore(storeObj);
+    aiReviews = clean;
+    try {
+      const db = await openDB();
+      await new Promise((res, rej) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(clean, "ai_reviews");
+        tx.oncomplete = res; tx.onerror = rej;
+      });
+    } catch (_) {}
+    try { localStorage.setItem("systan_ai_reviews_cache", JSON.stringify(clean)); } catch (__) {}
+  }
+  async function loadAiReviewsFromIDB() {
+    try {
+      const db = await openDB();
+      const val = await new Promise((res, rej) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get("ai_reviews");
+        req.onsuccess = () => res(req.result || null);
+        req.onerror = () => rej(req.error);
+      });
+      if (val && Array.isArray(val.batches)) return normalizeAiReviewsStore(val);
+    } catch (_) {}
+    try {
+      const raw = localStorage.getItem("systan_ai_reviews_cache");
+      if (raw) return normalizeAiReviewsStore(JSON.parse(raw));
+    } catch (__) {}
+    return { version: 1, batches: [] };
+  }
+  function getLatestAiReviewForWord(wid) {
+    if (!wid || !aiReviews || !Array.isArray(aiReviews.batches)) return null;
+    for (const batch of aiReviews.batches) {
+      if (!batch || !Array.isArray(batch.items)) continue;
+      const found = batch.items.find(it => it && it.wid === wid);
+      if (found) return { item: found, generatedAt: batch.generatedAt, model: batch.model };
+    }
+    return null;
   }
 
   // --- Utilities ---
@@ -2556,6 +2606,16 @@ const EMBEDDED_BUNDLE = null;
     const tags = getErrTags(w.id);
     const logs = (state.latLog && state.latLog[w.id]) || [];
     const lastLog = logs.length ? logs[logs.length - 1] : null;
+    const aiRev = getLatestAiReviewForWord(w.id);
+    const aiRevHtml = aiRev ? `
+      <details style="border:1px solid var(--border); border-radius:10px; padding:8px 10px; background:var(--surface);">
+        <summary style="cursor:pointer; font-size:12px; font-weight:800; color:var(--accent);">✨ AI復習メモ・混同注意ポイント (${esc((aiRev.generatedAt || "").slice(0, 10))})</summary>
+        <div class="stack" style="gap:6px; margin-top:8px; font-size:12.5px;">
+          <div><strong>📝 復習メモ:</strong> ${esc(aiRev.item.memo || "")}</div>
+          <div><strong>⚠️ 混同注意:</strong> ${esc(aiRev.item.confusion_point || "")}</div>
+          ${aiRev.item.check_phrase ? `<div><strong>🗣 確認フレーズ:</strong> <span class="mono">${esc(aiRev.item.check_phrase)}</span></div>` : ""}
+        </div>
+      </details>` : "";
     modalBox.innerHTML = `
       <div class="row space-between">
         <div class="row" style="gap:8px;">
@@ -2571,6 +2631,7 @@ const EMBEDDED_BUNDLE = null;
       ${w.ph ? `<div class="phrase-box"><div>${esc(w.ph)}</div></div>` : ""}
       ${w.rel ? `<div class="related-line"><strong>関連：</strong>${esc(w.rel)}</div>` : ""}
       ${renderMergedHookPanelHtml(w.id, true)}
+      ${aiRevHtml}
       ${renderErrTagTogglesHtml(w.id)}
       <div class="hook-workshop-grid">
         <div style="font-size:12px; font-weight:800; color:var(--accent);">🧩 自分用の3軸記憶フック（入力すると最優先で表示）</div>
@@ -2690,6 +2751,29 @@ const EMBEDDED_BUNDLE = null;
     const magic = `${PUBLIC_APP_URL}#gas=${encodeURIComponent(url)}&key=${encodeURIComponent(key)}`;
     try { await navigator.clipboard.writeText(magic); toast("🔗 ワンタップ設定URLをコピーしました！（他端末で開くだけ）"); }
     catch (_) { prompt("下のURLをコピーして他端末で開いてください:", magic); }
+  });
+
+  document.getElementById("syncGeminiCheckBtn")?.addEventListener("click", async () => {
+    const url = document.getElementById("syncUrlInput").value.trim() || syncCfg.url;
+    const key = document.getElementById("syncKeyInput").value.trim() || syncCfg.key;
+    const stEl = document.getElementById("syncGeminiStatus");
+    if (!url || !key) { toast("先にGAS URLと合言葉を入力してください"); return; }
+    if (stEl) stEl.textContent = "🤖 Gemini API 接続状態を確認中...";
+    try {
+      const res = await fetch(`${url}?action=ping&key=${encodeURIComponent(key)}`);
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error((data && data.error) || "GAS通信エラー");
+      if (data.geminiConfigured) {
+        if (stEl) stEl.textContent = `✅ Gemini API 連携OK（モデル: ${data.geminiModel || "gemini-2.5-flash"} / GAS v${data.version || "?"}）`;
+        toast("🤖 Gemini API 接続OK！");
+      } else {
+        if (stEl) stEl.textContent = "⚠️ GAS側で GEMINI_API_KEY が未設定です（GAS スクリプトプロパティに設定してください）";
+        toast("⚠️ GAS側の GEMINI_API_KEY が未設定です");
+      }
+    } catch (err) {
+      if (stEl) stEl.textContent = `⚠️ 確認エラー: ${err.message || "GAS接続を確認してください"}`;
+      toast("Gemini接続確認に失敗しました");
+    }
   });
 
   document.getElementById("syncDisableBtn").addEventListener("click", () => {
@@ -5438,6 +5522,141 @@ const EMBEDDED_BUNDLE = null;
     return { pack: { hooks: nextHooks, cloze: nextCloze }, addedHooks, updatedHooks, addedCloze, updatedCloze, rejectedCloze };
   }
 
+  // --- ✨ Gemini API Auto-Assist (via GAS Proxy) ---
+  let geminiAssistState = {
+    source: "weak_top", // weak_top | recent_miss | session_weak
+    count: 5,
+    level: "national",
+    mergeToExt: true,
+    busy: false,
+    error: "",
+    selectedBatchIdx: 0
+  };
+
+  function selectGeminiTargetWords(sourceMode, limit = 5) {
+    const cap = Math.max(1, Math.min(10, Number(limit) || 5));
+    if (sourceMode === "session_weak" && loopState.aiCustomWids && loopState.aiCustomWids.length) {
+      const list = loopState.aiCustomWids.map(id => wordsMap.get(id)).filter(Boolean);
+      if (list.length) return list.slice(0, cap);
+    }
+    if (sourceMode === "recent_miss") {
+      const scored = allWords.map(w => {
+        const c = state.cards[w.id];
+        const logs = (state.latLog && state.latLog[w.id]) || [];
+        const lastLog = logs.length ? logs[logs.length - 1] : null;
+        let sc = 0;
+        if (lastLog && !lastLog.ok) sc += 50;
+        else if (lastLog && lastLog.ms > 3500) sc += 30;
+        if (c && c.lastGrade === "x") sc += 40;
+        else if (c && c.lastGrade === "tri") sc += 20;
+        if (getErrTags(w.id).length) sc += 15;
+        return { w, sc, ts: lastLog ? lastLog.ts : 0 };
+      }).filter(x => x.sc > 0).sort((a, b) => (b.sc - a.sc) || (b.ts - a.ts));
+      if (scored.length) return scored.slice(0, cap).map(x => x.w);
+    }
+    return getAiTargetWords(cap);
+  }
+
+  function buildGeminiWordPayload(words) {
+    return words.map(w => {
+      const c = state.cards[w.id] || {};
+      const logs = (state.latLog && state.latLog[w.id]) || [];
+      const avgMs = logs.length ? Math.round(logs.reduce((a, x) => a + (Number(x.ms) || 0), 0) / logs.length) : 0;
+      return {
+        wid: w.id,
+        word: w.w,
+        pos: w.pos || "",
+        meaning: (w.m || "").slice(0, 120),
+        patterns: (w.pt || []).slice(0, 2).map(fmtPat),
+        errTags: getErrTags(w.id).slice(0, 4),
+        lapses: Number(c.lapses) || 0,
+        avgMs,
+        lastGrade: c.lastGrade || ""
+      };
+    });
+  }
+
+  async function requestGeminiAssist(opts = {}) {
+    if (!syncCfg.url || !syncCfg.key) {
+      throw new Error("GAS連携が未設定です。「Wiki連携」タブで GAS URL と合言葉(SYNC_KEY) を設定してください。");
+    }
+    if (!navigator.onLine) {
+      throw new Error("オフラインのため Gemini API を呼び出せません。下の保存済みメモ閲覧または手動プロンプトをご利用ください。");
+    }
+    const words = selectGeminiTargetWords(opts.source || geminiAssistState.source, opts.count || geminiAssistState.count);
+    if (!words.length) {
+      throw new Error("対象となる単語が見つかりませんでした。");
+    }
+    const targetLabelMap = {
+      weak_top: "弱点スコア上位",
+      recent_miss: "直近のミス・遅延語",
+      session_weak: "直前セッション弱点"
+    };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 45000);
+    try {
+      const res = await fetch(syncCfg.url, {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          key: syncCfg.key,
+          action: "gemini_assist",
+          payload: {
+            level: opts.level || geminiAssistState.level,
+            includeQuiz: true,
+            targetLabel: targetLabelMap[opts.source || geminiAssistState.source] || "弱点自動抽出",
+            words: buildGeminiWordPayload(words)
+          }
+        })
+      });
+      const data = await res.json();
+      if (!data || !data.ok || !data.pack || !Array.isArray(data.pack.items)) {
+        throw new Error((data && data.error) || "Gemini API から有効な応答が得られませんでした");
+      }
+      const batch = {
+        id: data.batchId || `gem-${Date.now().toString(36)}`,
+        generatedAt: data.generatedAt || data.pack.generatedAt || new Date().toISOString(),
+        model: data.model || data.pack.model || "gemini-2.5-flash",
+        targetLabel: targetLabelMap[opts.source || geminiAssistState.source] || "弱点自動抽出",
+        summary: data.pack.summary || "",
+        items: data.pack.items
+      };
+      const nextBatches = [batch, ...((aiReviews && aiReviews.batches) || [])].slice(0, 20);
+      await saveAiReviewsToIDB({ version: 1, batches: nextBatches });
+
+      let mergeSummary = "";
+      if (opts.mergeToExt !== false) {
+        const hooksObj = {};
+        const clozeArr = [];
+        for (const it of batch.items) {
+          if (it.hook && (it.hook.kn || it.hook.et || it.hook.mn || it.hook.co)) {
+            hooksObj[it.wid] = { ...it.hook, src: "gemini" };
+          }
+          if (it.mini_quiz && Array.isArray(it.mini_quiz.choices) && it.mini_quiz.choices.length === 4) {
+            clozeArr.push({ ...it.mini_quiz, wid: it.wid });
+          }
+        }
+        if (Object.keys(hooksObj).length || clozeArr.length) {
+          try {
+            const merged = parseAndMergeExtJsonText(JSON.stringify({ hooks: hooksObj, cloze: clozeArr }));
+            await saveExtPackToIDB(merged.pack);
+            updateLoopExtBadge();
+            mergeSummary = `（拡張フック+${merged.addedHooks} / 4択+${merged.addedCloze}）`;
+          } catch (_) {}
+        }
+      }
+      return { batch, mergeSummary };
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("Gemini API 応答がタイムアウトしました（45秒）。語数を減らして再試行してください。");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function renderAiAssistantPanel() {
     const panel = document.getElementById("loopAiPanel");
     if (!panel) return;
@@ -5447,17 +5666,111 @@ const EMBEDDED_BUNDLE = null;
     const hCnt = Object.keys((extPack && extPack.hooks) || {}).length;
     const cCnt = ((extPack && extPack.cloze) || []).length;
     const natCnt = ((extPack && extPack.cloze) || []).filter(q => normalizeLevel(q && q.level) === "national").length;
+    const batches = (aiReviews && Array.isArray(aiReviews.batches)) ? aiReviews.batches : [];
+    const selIdx = Math.min(Math.max(0, geminiAssistState.selectedBatchIdx || 0), Math.max(0, batches.length - 1));
+    const curBatch = batches[selIdx] || null;
+    const gemTargetPreview = selectGeminiTargetWords(geminiAssistState.source, geminiAssistState.count);
+
+    const renderSavedReviewsHtml = () => {
+      if (!batches.length || !curBatch) {
+        return `<div class="muted" style="font-size:12px;">まだ Gemini 生成の復習メモはありません。上のボタンから弱点語の復習メモ＆ミニ問題を自動生成できます。</div>`;
+      }
+      const batchOpts = batches.map((b, i) => {
+        const dt = (b.generatedAt || "").replace("T", " ").slice(0, 16);
+        return `<option value="${i}" ${i === selIdx ? "selected" : ""}>${esc(dt)} | ${esc(b.targetLabel || "弱点")} (${b.items.length}語)</option>`;
+      }).join("");
+      const cardsHtml = curBatch.items.map((it, idx) => {
+        const q = it.mini_quiz;
+        const quizHtml = q ? `
+          <div class="gem-quiz-box" data-gem-quiz="${idx}" style="margin-top:6px; padding:8px 10px; border:1px dashed var(--border); border-radius:8px; background:var(--bg);">
+            <div style="font-size:11.5px; font-weight:800; color:var(--accent); margin-bottom:4px;">📝 確認ミニ問題（タップして解答）</div>
+            <div style="font-size:13px; margin-bottom:6px;">${esc(q.stem || "")}</div>
+            <div class="row" style="gap:6px; flex-wrap:wrap;">
+              ${q.choices.map((ch, ci) => `<button type="button" class="gem-choice-btn" data-qidx="${idx}" data-cidx="${ci}" style="font-size:12px; min-height:30px; padding:4px 10px;">${ci + 1}. ${esc(ch)}</button>`).join("")}
+            </div>
+            <div class="gem-quiz-answer" id="gemAns-${idx}" style="display:none; margin-top:6px; font-size:12px; border-top:1px solid var(--border); padding-top:6px;">
+              <div class="gem-quiz-judge" style="font-weight:800;"></div>
+              ${q.ja ? `<div class="muted">${esc(q.ja)}</div>` : ""}
+              ${q.why ? `<div><strong>解説:</strong> ${esc(q.why)}</div>` : ""}
+              ${q.trap ? `<div style="color:var(--tri-fg);">${esc(q.trap)}</div>` : ""}
+            </div>
+          </div>` : "";
+        return `
+          <div style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--surface);">
+            <div class="row space-between">
+              <strong style="font-size:14px;">${esc(it.word)} <span class="muted" style="font-size:12px; font-weight:400;">${esc(it.meaning || "")}</span></strong>
+              <span class="badge">${esc(it.wid)}</span>
+            </div>
+            <div style="font-size:12.5px; margin-top:4px;"><strong>📝 復習メモ:</strong> ${esc(it.memo || "")}</div>
+            <div style="font-size:12.5px; margin-top:2px;"><strong>⚠️ 混同注意:</strong> ${esc(it.confusion_point || "")}</div>
+            ${it.check_phrase ? `<div style="font-size:12px; margin-top:2px;"><strong>🗣 確認:</strong> <span class="mono">${esc(it.check_phrase)}</span></div>` : ""}
+            ${quizHtml}
+          </div>`;
+      }).join("");
+      return `
+        <div class="row space-between" style="gap:8px;">
+          <select id="gemBatchSel" style="font-size:12px; min-height:32px; flex:1;">${batchOpts}</select>
+          <div class="row" style="gap:6px;">
+            <button id="gemExportReviewsBtn" style="font-size:12px; min-height:32px; padding:4px 10px;">💾 JSON保存</button>
+            <button id="gemClearReviewsBtn" class="ghost" style="font-size:12px; color:var(--x-fg);">🗑 履歴削除</button>
+          </div>
+        </div>
+        ${curBatch.summary ? `<div style="font-size:12.5px; padding:6px 10px; border-radius:8px; background:var(--bg); border:1px solid var(--border);"><strong>💡 全体ポイント:</strong> ${esc(curBatch.summary)}</div>` : ""}
+        <div class="stack" style="gap:8px;">${cardsHtml}</div>`;
+    };
 
     panel.innerHTML = `
       <div class="row space-between">
         <div>
           <div class="row" style="gap:8px;">
-            <h3 style="margin:0; font-size:16px;">🤖 AI弱点特訓アシスタント（旧帝大対応プロンプト ＆ JSON拡張取込）</h3>
+            <h3 style="margin:0; font-size:16px;">🤖 AI弱点特訓アシスタント（Gemini API 自動連携 ＆ 手動JSON拡張）</h3>
             <span class="badge accent">現在取込済: フック ${hCnt}語 / 4択 ${cCnt}問${natCnt ? ` (旧帝大 ${natCnt}問)` : ""}</span>
           </div>
-          <div class="muted" style="font-size:12px; margin-top:2px;">弱点語から記憶博士・旧帝大向けプロンプトを1タップ生成 → AI出力JSONを貼るだけでアプリ内の記憶フック＆4択道場が進化します。</div>
+          <div class="muted" style="font-size:12px; margin-top:2px;">GAS経由で Gemini API を安全に呼び出し、苦手・直近語の確認用ミニ問題・混同注意・復習メモを自動生成します。</div>
         </div>
         <button id="aiClosePanelBtn" class="ghost">✕ 閉じる</button>
+      </div>
+
+      <div class="step-box" id="gemAutoBox">
+        <div class="row space-between">
+          <div class="row" style="gap:6px;">
+            <span class="step-num">✨</span>
+            <strong>Gemini API で弱点復習メモ＆ミニ問題を自動生成</strong>
+          </div>
+          <div class="row" style="gap:6px;">
+            <select id="gemSourceSel" style="font-size:12px; min-height:32px; padding:4px 8px;">
+              <option value="weak_top" ${geminiAssistState.source==="weak_top"?"selected":""}>🔥 弱点スコア上位</option>
+              <option value="recent_miss" ${geminiAssistState.source==="recent_miss"?"selected":""}>🐢 直近のミス・遅延</option>
+              ${(loopState.aiCustomWids && loopState.aiCustomWids.length) ? `<option value="session_weak" ${geminiAssistState.source==="session_weak"?"selected":""}>🎯 直前セッション弱点</option>` : ""}
+            </select>
+            <select id="gemCountSel" style="font-size:12px; min-height:32px; padding:4px 8px;">
+              <option value="3" ${geminiAssistState.count===3?"selected":""}>3語（最軽量）</option>
+              <option value="5" ${geminiAssistState.count===5?"selected":""}>5語（推奨）</option>
+              <option value="8" ${geminiAssistState.count===8?"selected":""}>8語</option>
+            </select>
+            <select id="gemLevelSel" style="font-size:12px; min-height:32px; padding:4px 8px;">
+              <option value="national" ${geminiAssistState.level==="national"?"selected":""}>🏛 旧帝大</option>
+              <option value="march" ${geminiAssistState.level==="march"?"selected":""}>MARCH・関関同立</option>
+              <option value="common" ${geminiAssistState.level==="common"?"selected":""}>共通テスト</option>
+            </select>
+          </div>
+        </div>
+        <div class="row space-between" style="gap:8px;">
+          <label style="font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <input id="gemMergeExtChk" type="checkbox" ${geminiAssistState.mergeToExt ? "checked" : ""} />
+            生成した4択＆フックを周回特訓（AI拡張パック）にも自動追加
+          </label>
+          <div class="row" style="gap:6px;">
+            <button id="gemPullDriveBtn" style="font-size:12px; min-height:34px; padding:5px 10px;">☁️ Drive履歴を読込</button>
+            <button id="gemRunBtn" class="primary" style="font-size:13px;" ${geminiAssistState.busy ? "disabled" : ""}>${geminiAssistState.busy ? "⏳ 生成中..." : "✨ Geminiで自動生成"}</button>
+          </div>
+        </div>
+        <div class="muted" style="font-size:11.5px;">抽出対象例: ${gemTargetPreview.map(w => esc(w.w)).join(", ") || "なし"}（対象語のみ送信・SRS履歴は自動変更しません）</div>
+        ${geminiAssistState.error ? `<div id="gemErrorBox" style="font-size:12px; color:var(--x-fg); padding:6px 10px; border:1px solid var(--x-fg); border-radius:8px;">⚠️ ${esc(geminiAssistState.error)}</div>` : ""}
+        <details ${batches.length ? "open" : ""} style="margin-top:4px;">
+          <summary style="cursor:pointer; font-size:12.5px; font-weight:800;">📚 保存済み AI 復習メモ＆確認用ミニ問題（${batches.length}件）</summary>
+          <div class="stack" style="gap:8px; margin-top:8px;">${renderSavedReviewsHtml()}</div>
+        </details>
       </div>
 
       <div class="step-box">
@@ -5516,6 +5829,96 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("aiClosePanelBtn")?.addEventListener("click", () => {
       loopState.aiPanelOpen = false;
       panel.style.display = "none";
+    });
+    document.getElementById("gemSourceSel")?.addEventListener("change", e => {
+      geminiAssistState.source = e.target.value;
+      renderAiAssistantPanel();
+    });
+    document.getElementById("gemCountSel")?.addEventListener("change", e => {
+      geminiAssistState.count = Number(e.target.value) || 5;
+      renderAiAssistantPanel();
+    });
+    document.getElementById("gemLevelSel")?.addEventListener("change", e => {
+      geminiAssistState.level = e.target.value;
+      renderAiAssistantPanel();
+    });
+    document.getElementById("gemMergeExtChk")?.addEventListener("change", e => {
+      geminiAssistState.mergeToExt = !!e.target.checked;
+    });
+    document.getElementById("gemBatchSel")?.addEventListener("change", e => {
+      geminiAssistState.selectedBatchIdx = Number(e.target.value) || 0;
+      renderAiAssistantPanel();
+    });
+    document.getElementById("gemExportReviewsBtn")?.addEventListener("click", () => {
+      downloadFile(`systan-ai-reviews-${todayStr(0)}.json`, JSON.stringify(aiReviews, null, 2), "application/json");
+      toast("AI復習メモをJSON保存しました");
+    });
+    document.getElementById("gemClearReviewsBtn")?.addEventListener("click", async () => {
+      if (!confirm("保存済みの Gemini 復習メモ履歴を削除しますか？（学習履歴や拡張パックは消えません）")) return;
+      await saveAiReviewsToIDB({ version: 1, batches: [] });
+      geminiAssistState.selectedBatchIdx = 0;
+      toast("AI復習メモ履歴を削除しました");
+      renderAiAssistantPanel();
+    });
+    document.getElementById("gemPullDriveBtn")?.addEventListener("click", async () => {
+      if (!syncCfg.url || !syncCfg.key) { toast("先に「Wiki連携」タブでGAS設定を行ってください"); return; }
+      try {
+        const res = await fetch(`${syncCfg.url}?action=ai_reviews&key=${encodeURIComponent(syncCfg.key)}`);
+        const data = await res.json();
+        if (!data || !data.ok || !data.reviews) throw new Error((data && data.error) || "取得エラー");
+        await saveAiReviewsToIDB(data.reviews);
+        geminiAssistState.selectedBatchIdx = 0;
+        geminiAssistState.error = "";
+        toast(`☁️ Driveから ${(data.reviews.batches || []).length}件のAI復習メモを読み込みました`);
+        renderAiAssistantPanel();
+      } catch (err) {
+        geminiAssistState.error = err.message || "Drive読込に失敗しました";
+        renderAiAssistantPanel();
+      }
+    });
+    document.getElementById("gemRunBtn")?.addEventListener("click", async () => {
+      if (geminiAssistState.busy) return;
+      geminiAssistState.busy = true;
+      geminiAssistState.error = "";
+      renderAiAssistantPanel();
+      try {
+        const res = await requestGeminiAssist({
+          source: geminiAssistState.source,
+          count: geminiAssistState.count,
+          level: geminiAssistState.level,
+          mergeToExt: geminiAssistState.mergeToExt
+        });
+        geminiAssistState.selectedBatchIdx = 0;
+        toast(`✨ Gemini 復習メモ生成完了！（${res.batch.items.length}語）${res.mergeSummary}`);
+      } catch (err) {
+        geminiAssistState.error = err.message || "Gemini API 呼び出しに失敗しました";
+        toast(`⚠️ ${geminiAssistState.error}`);
+      } finally {
+        geminiAssistState.busy = false;
+        renderAiAssistantPanel();
+      }
+    });
+    panel.querySelectorAll(".gem-choice-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (!curBatch) return;
+        const qIdx = Number(btn.dataset.qidx);
+        const cIdx = Number(btn.dataset.cidx);
+        const item = curBatch.items[qIdx];
+        if (!item || !item.mini_quiz) return;
+        const q = item.mini_quiz;
+        const ansBox = document.getElementById(`gemAns-${qIdx}`);
+        if (ansBox) {
+          const isOk = cIdx === Number(q.answer);
+          const judgeEl = ansBox.querySelector(".gem-quiz-judge");
+          if (judgeEl) {
+            judgeEl.textContent = isOk
+              ? `✅ 正解！（${Number(q.answer) + 1}. ${q.choices[q.answer]}）`
+              : `❌ 不正解（正解: ${Number(q.answer) + 1}. ${q.choices[q.answer]}）`;
+            judgeEl.style.color = isOk ? "var(--ok-fg)" : "var(--x-fg)";
+          }
+          ansBox.style.display = "block";
+        }
+      });
     });
     document.getElementById("aiClearCustomBtn")?.addEventListener("click", () => {
       loopState.aiCustomWids = null;
@@ -5807,6 +6210,7 @@ const EMBEDDED_BUNDLE = null;
     const gotHash = parseMagicHash();
     updateSyncUI();
     extPack = await loadExtPackFromIDB();
+    aiReviews = await loadAiReviewsFromIDB();
     if (!BUNDLE) BUNDLE = await loadBundleFromIDB();
     if (BUNDLE && BUNDLE.words && BUNDLE.words.length) {
       bootApp();

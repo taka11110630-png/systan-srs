@@ -19,7 +19,8 @@
     "redeploy": "node scripts/redeploy.mjs",
     "versions": "clasp versions",
     "logs": "clasp logs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test": "node --test scripts/test-gemini-service.mjs"
   },
   "devDependencies": {
     "@google/clasp": "^3.4.1"

@@ -5,11 +5,12 @@
 //   GET  ?action=state&key=...  -> { ok, state }
 //   GET  ?action=ping&key=...   -> { ok, version, time }
 //   POST {key, state, summaryMd} (text/plain JSON) -> { ok, updatedAt }
-const SYNC_VERSION = '1.1.0';
+const SYNC_VERSION = '1.2.0';
 const OPS_FOLDER_ID = '1CArKJNjuntQFJ0D7saBqRmHJFZWUiqtx';
 const DATA_FILE_ID = '1SoOigYCcNDhTyDavYdz8dLp6QgOZrImh'; // systan_data.json
 const STATE_FILE_NAME = 'systan_state.json';
 const SUMMARY_FILE_NAME = 'systan_progress_latest.md';
+const AI_REVIEWS_FILE_NAME = 'systan_ai_reviews.json';
 
 function getSecret_() {
   return PropertiesService.getScriptProperties().getProperty('SYNC_KEY') || '';
@@ -46,10 +47,27 @@ function doGet(e) {
     const action = params.action || 'state';
 
     if (action === 'ping') {
-      return jsonOut_({ ok: true, version: SYNC_VERSION, time: new Date().toISOString() });
+      const gCfg = getGeminiConfig_();
+      return jsonOut_({
+        ok: true,
+        version: SYNC_VERSION,
+        time: new Date().toISOString(),
+        geminiConfigured: Boolean(gCfg.apiKey),
+        geminiModel: gCfg.model
+      });
     }
 
     const folder = DriveApp.getFolderById(OPS_FOLDER_ID);
+
+    if (action === 'ai_reviews') {
+      const revFile = findFileInFolder_(folder, AI_REVIEWS_FILE_NAME);
+      const revObj = revFile ? JSON.parse(revFile.getBlob().getDataAsString('UTF-8')) : { version: 1, batches: [] };
+      return jsonOut_({
+        ok: true,
+        reviews: revObj
+      });
+    }
+
     const stateFile = findFileInFolder_(folder, STATE_FILE_NAME);
     const stateObj = stateFile ? JSON.parse(stateFile.getBlob().getDataAsString('UTF-8')) : null;
 
@@ -77,8 +95,42 @@ function doGet(e) {
   }
 }
 
+function saveAiReviewBatchToDrive_(pack, targetLabel) {
+  const folder = DriveApp.getFolderById(OPS_FOLDER_ID);
+  const existingFile = findFileInFolder_(folder, AI_REVIEWS_FILE_NAME);
+  let store = { version: 1, batches: [] };
+  if (existingFile) {
+    try {
+      const parsed = JSON.parse(existingFile.getBlob().getDataAsString('UTF-8'));
+      if (parsed && Array.isArray(parsed.batches)) {
+        store.batches = parsed.batches;
+      }
+    } catch (_) {}
+  }
+  const batch = {
+    id: 'gem-' + Date.now().toString(36),
+    generatedAt: pack.generatedAt,
+    model: pack.model,
+    targetLabel: String(targetLabel || '弱点自動抽出'),
+    summary: pack.summary,
+    items: pack.items
+  };
+  store.batches.unshift(batch);
+  if (store.batches.length > 20) {
+    store.batches = store.batches.slice(0, 20);
+  }
+  upsertFileInFolder_(folder, AI_REVIEWS_FILE_NAME, JSON.stringify(store), 'application/json');
+  return batch;
+}
+
+function authorizeExternalRequest() {
+  // Run once in GAS Editor to authorize script.external_request scope.
+  UrlFetchApp.fetch('https://generativelanguage.googleapis.com/', { muteHttpExceptions: true });
+}
+
 function doPost(e) {
   const lock = LockService.getScriptLock();
+  let lockHeld = false;
   try {
     const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const body = JSON.parse(raw);
@@ -87,10 +139,37 @@ function doPost(e) {
       return jsonOut_({ ok: false, error: 'Unauthorized: invalid key' });
     }
 
+    if (body.action === 'gemini_assist') {
+      const pack = runGeminiAssist_(body.payload || {});
+      let savedBatchId = '';
+      try {
+        if (lock.tryLock(5000)) {
+          lockHeld = true;
+          const batch = saveAiReviewBatchToDrive_(pack, body.payload && body.payload.targetLabel);
+          savedBatchId = batch.id;
+        }
+      } catch (_) {
+        // Best-effort Drive persistence; still return generated pack to client.
+      } finally {
+        if (lockHeld) {
+          try { lock.releaseLock(); } catch (_) {}
+          lockHeld = false;
+        }
+      }
+      return jsonOut_({
+        ok: true,
+        model: pack.model,
+        generatedAt: pack.generatedAt,
+        batchId: savedBatchId,
+        pack
+      });
+    }
+
     // Prevent concurrent writes from multiple devices corrupting files.
     if (!lock.tryLock(20000)) {
       return jsonOut_({ ok: false, error: 'Busy: another sync is in progress' });
     }
+    lockHeld = true;
 
     const folder = DriveApp.getFolderById(OPS_FOLDER_ID);
 
@@ -123,6 +202,8 @@ function doPost(e) {
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
   } finally {
-    try { lock.releaseLock(); } catch (_) {}
+    if (lockHeld) {
+      try { lock.releaseLock(); } catch (_) {}
+    }
   }
 }

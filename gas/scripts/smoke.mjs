@@ -71,7 +71,8 @@ await check("auth-reject", async () => {
 await check("ping", async () => {
   const d = await getJson(`action=ping&key=${k}`);
   if (!d.ok) throw new Error(d.error || "not ok");
-  return `(version ${d.version})`;
+  const gStat = d.geminiConfigured ? `gemini=ON(${d.geminiModel || "default"})` : "gemini=OFF";
+  return `(version ${d.version}, ${gStat})`;
 });
 
 await check("state", async () => {
@@ -87,6 +88,31 @@ await check("init", async () => {
   if (!n) throw new Error("data.words is empty");
   return `(words: ${n})`;
 });
+
+if (process.argv.includes("--gemini")) {
+  await check("gemini_assist", async () => {
+    const res = await fetch(url, {
+      method: "POST",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        key,
+        action: "gemini_assist",
+        payload: {
+          level: "national",
+          includeQuiz: true,
+          targetLabel: "smoke-test",
+          words: [{ wid: "smoke-1", word: "discuss", pos: "v", meaning: "議論する", patterns: ["discuss A"] }]
+        }
+      })
+    });
+    const d = await res.json();
+    if (!d.ok || !d.pack || !Array.isArray(d.pack.items) || !d.pack.items.length) {
+      throw new Error((d && d.error) || "gemini_assist failed");
+    }
+    return `(model=${d.model}, items=${d.pack.items.length})`;
+  });
+}
 
 if (failed) {
   console.error(`\n${failed} check(s) failed.`);
