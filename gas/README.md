@@ -129,10 +129,15 @@ npm run setup -- <YOUR_SCRIPT_ID> --pull
 
 ---
 
-## ☁️ Google Drive 媒介 × 契約済み Gemini Pro（API費 0 円）運用
+## ☁️ Google Drive 媒介 × 契約済み Gemini Pro（API費 0 円・全自動保存）運用
 
 API 課金をかけずに契約済みの Gemini Pro（Web / アプリ）を使う場合は、`GEMINI_API_KEY` の設定は不要です。
 
-1. アプリの「🔁 周回特訓 → 🤖 AI弱点連携」から **「☁️ 弱点リストをDriveへ送信」**（または通常同期）を実行 → Drive フォルダに `systan_weak_words_latest.md` が保存されます。
-2. Gemini Pro で `systan_weak_words_latest.md` を参照（または **「📋 コピーしてGemini Proを開く」** で貼り付け）して JSON を生成します。
-3. 生成された JSON を Drive フォルダに `systan_ai_inbox.json`（`.txt` / `.md` も可）として保存し、アプリの **「☁️ Drive(inbox)から自動取込」**（または **「📥 クリップボードから一発取込」**）を押すと、復習メモと確認用ミニ問題が取り込まれます。
+### 初回セットアップ（1回だけ）
+1. `cd gas && npm run redeploy` で GAS を更新します。
+2. GAS エディタ（`npx clasp open-script`）で `setupAutoSaveTrigger` を 1 回だけ「実行」し、Google ドキュメント読み取り権限を承認＆10分ごとの自動保存トリガーを有効化します。
+
+### 普段の使い方
+1. 普段通り学習するだけで、Drive フォルダに `systan_weak_words_latest.md` が自動更新されます。
+2. Gemini Pro で生成した回答を **「Google ドキュメントにエクスポート」**（1タップ）するだけで、GAS が `"systan_ai_review": true` マーカー付きドキュメントを自動検出し、`systan_ai_reviews.json` へ自動保存します（`systan_ai_inbox.json` にも対応）。
+3. アプリを開き直す（または画面に戻る）と、自動でアプリ内の復習メモ＆確認用ミニ問題に保存・反映されます。

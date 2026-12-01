@@ -1535,27 +1535,82 @@ const EMBEDDED_BUNDLE = null;
     syncTimer = setTimeout(() => { pushStateToCloud(false); }, 2500);
   }
 
+  async function applyRemoteAiReviews(remoteStore) {
+    if (!remoteStore || !Array.isArray(remoteStore.batches) || !remoteStore.batches.length) return 0;
+    const localBatches = (aiReviews && Array.isArray(aiReviews.batches)) ? aiReviews.batches : [];
+    const seen = new Set(localBatches.map(b => `${b.id || ""}::${b.generatedAt || ""}`));
+    const added = [];
+    for (const b of remoteStore.batches) {
+      if (!b || !Array.isArray(b.items) || !b.items.length) continue;
+      const key = `${b.id || ""}::${b.generatedAt || ""}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        added.push(b);
+      }
+    }
+    if (!added.length) return 0;
+    const mergedBatches = [...added, ...localBatches].slice(0, 20);
+    await saveAiReviewsToIDB({ version: 1, batches: mergedBatches });
+    if (typeof geminiAssistState === "undefined" || geminiAssistState.mergeToExt !== false) {
+      const hooksObj = {};
+      const clozeArr = [];
+      for (const b of added) {
+        for (const it of b.items) {
+          if (it && it.hook && (it.hook.kn || it.hook.et || it.hook.mn || it.hook.co)) {
+            hooksObj[it.wid] = { ...it.hook, src: "gemini" };
+          }
+          if (it && it.mini_quiz && Array.isArray(it.mini_quiz.choices) && it.mini_quiz.choices.length === 4) {
+            clozeArr.push({ ...it.mini_quiz, wid: it.wid });
+          }
+        }
+      }
+      if (Object.keys(hooksObj).length || clozeArr.length) {
+        try {
+          const m = parseAndMergeExtJsonText(JSON.stringify({ hooks: hooksObj, cloze: clozeArr }));
+          await saveExtPackToIDB(m.pack);
+          updateLoopExtBadge();
+        } catch (_) {}
+      }
+    }
+    return added.length;
+  }
+
+  let lastBgPullTs = 0;
   async function pullStateInBackground() {
     if (!syncCfg.enabled || !syncCfg.url || !syncCfg.key || !navigator.onLine) return;
+    lastBgPullTs = Date.now();
     setSyncPill("syncing", "☁️ 確認中...");
     try {
-      const res = await fetch(`${syncCfg.url}?action=state&key=${encodeURIComponent(syncCfg.key)}`);
+      const res = await fetch(`${syncCfg.url}?action=state&includeReviews=1&key=${encodeURIComponent(syncCfg.key)}`);
       const data = await res.json();
       if (!data || !data.ok) throw new Error((data && data.error) || "pull failed");
+      let updated = false;
       if (data.state && data.state.cards && Number(data.state.updatedAt || 0) > Number((state && state.updatedAt) || 0)) {
         applyRemoteState(data.state);
-        saveSyncCfg({ ...syncCfg, lastSync: new Date().toISOString() });
-        setSyncPill("saved", "☁️ 自動保存済");
-        toast("☁️ Driveの最新履歴を同期しました");
-        refreshActiveView();
-      } else {
-        saveSyncCfg({ ...syncCfg, lastSync: new Date().toISOString() });
-        setSyncPill("saved", "☁️ 自動保存済");
+        updated = true;
       }
+      const addedRevCount = data.reviews ? await applyRemoteAiReviews(data.reviews) : 0;
+      saveSyncCfg({ ...syncCfg, lastSync: new Date().toISOString() });
+      setSyncPill("saved", "☁️ 自動保存済");
+      if (addedRevCount > 0) {
+        toast(`☁️ 新しいAI復習メモ(${addedRevCount}件)を自動保存しました`);
+        if (loopState.aiPanelOpen && typeof renderAiAssistantPanel === "function") renderAiAssistantPanel();
+      } else if (updated) {
+        toast("☁️ Driveの最新履歴を同期しました");
+      }
+      if (updated || addedRevCount > 0) refreshActiveView();
     } catch (_) {
       setSyncPill(navigator.onLine ? "error" : "offline", "☁️ オフライン待機");
     }
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && syncCfg.enabled && syncCfg.url && syncCfg.key && navigator.onLine) {
+      if (Date.now() - lastBgPullTs > 30000) {
+        pullStateInBackground();
+      }
+    }
+  });
 
   async function initFromGAS(url, key) {
     const res = await fetch(`${url}?action=init&key=${encodeURIComponent(key)}`);
@@ -5685,6 +5740,7 @@ const EMBEDDED_BUNDLE = null;
       `### 出力JSONスキーマ（このまま systan_ai_inbox.json に保存、またはコピーしてアプリへ取込）`,
       "```json",
       JSON.stringify({
+        systan_ai_review: true,
         summary: "今回の弱点傾向の短い総評（1〜2文）",
         items: [
           {

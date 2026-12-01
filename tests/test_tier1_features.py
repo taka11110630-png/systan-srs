@@ -1393,3 +1393,76 @@ def test_T1_48_drive_mediated_gemini_pro_flow(env: TestEnv) -> None:
         assert any(p.get("action") == "save_ai_review" for p in captured_posts), "save_ai_review should sync back to Drive"
         s.assert_no_errors()
 
+
+def test_T1_49_auto_save_remote_ai_reviews_on_sync(env: TestEnv) -> None:
+    """Background sync (?action=state&includeReviews=1) automatically saves new Drive AI reviews to IDB & extPack without manual import."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        mock_gas_url = "https://script.google.com/macros/s/MOCK_AUTO_ID/exec"
+
+        def handle_gas(route):
+            import json
+            req = route.request
+            if req.method == "GET" and "action=state" in req.url:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "ok": True,
+                        "state": None,
+                        "reviews": {
+                            "version": 1,
+                            "batches": [
+                                {
+                                    "id": "gem-auto-batch-1",
+                                    "generatedAt": "2026-11-30T22:00:00.000Z",
+                                    "model": "gemini-pro-drive-auto",
+                                    "targetLabel": "Drive自動保存 (Gemini出力Doc)",
+                                    "summary": "自動同期された弱点メモ",
+                                    "items": [
+                                        {
+                                            "wid": "s1-1",
+                                            "word": "achieve",
+                                            "memo": "自動保存された復習メモ。",
+                                            "confusion_point": "reach との区別。",
+                                            "check_phrase": "achieve success",
+                                            "mini_quiz": {
+                                                "family": "transitive_trap",
+                                                "level": "national",
+                                                "stem": "He managed to (    ) great success.",
+                                                "ja": "彼は大きな成功を収めた。",
+                                                "choices": ["achieve", "achieve to", "arrive", "succeed"],
+                                                "answer": 0,
+                                                "why": "他動詞。",
+                                                "trap": "⚠️ 前置詞不要",
+                                            },
+                                        }
+                                    ],
+                                }
+                            ],
+                        },
+                    }),
+                )
+                return
+            route.fulfill(status=200, content_type="application/json", body='{"ok":true}')
+
+        s.page.route("https://script.google.com/**", handle_gas)
+
+        # Configure GAS sync once, then reload so bootApp -> pullStateInBackground runs automatically
+        switch_tab(s.page, "wiki")
+        s.page.locator("#syncUrlInput").fill(mock_gas_url)
+        s.page.locator("#syncKeyInput").fill("auto-secret")
+        s.page.locator("#syncSavePullBtn").click()
+        s.page.wait_for_timeout(300)
+
+        s.page.reload()
+        s.page.locator("#tab-study").wait_for(state="visible")
+        s.page.wait_for_timeout(500)
+
+        # Verify AI review was automatically saved to IDB and rendered without clicking import
+        switch_tab(s.page, "loop")
+        open_ai_panel(s.page)
+        assert s.page.locator(".gem-quiz-box").count() >= 1
+        s.assert_no_errors()
+

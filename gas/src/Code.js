@@ -5,7 +5,7 @@
 //   GET  ?action=state&key=...  -> { ok, state }
 //   GET  ?action=ping&key=...   -> { ok, version, time }
 //   POST {key, state, summaryMd} (text/plain JSON) -> { ok, updatedAt }
-const SYNC_VERSION = '1.3.0';
+const SYNC_VERSION = '1.4.0';
 const OPS_FOLDER_ID = '1CArKJNjuntQFJ0D7saBqRmHJFZWUiqtx';
 const DATA_FILE_ID = '1SoOigYCcNDhTyDavYdz8dLp6QgOZrImh'; // systan_data.json
 const STATE_FILE_NAME = 'systan_state.json';
@@ -13,6 +13,7 @@ const SUMMARY_FILE_NAME = 'systan_progress_latest.md';
 const WEAK_WORDS_FILE_NAME = 'systan_weak_words_latest.md';
 const AI_REVIEWS_FILE_NAME = 'systan_ai_reviews.json';
 const AI_INBOX_NAMES = ['systan_ai_inbox.json', 'systan_ai_inbox.txt', 'systan_ai_inbox.md'];
+const PROCESSED_INBOX_SIGS_KEY = 'PROCESSED_INBOX_SIGS';
 
 function getSecret_() {
   return PropertiesService.getScriptProperties().getProperty('SYNC_KEY') || '';
@@ -72,12 +73,8 @@ function doGet(e) {
     }
 
     if (action === 'pull_ai_inbox') {
-      let inboxFile = null;
-      for (let i = 0; i < AI_INBOX_NAMES.length; i++) {
-        inboxFile = findFileInFolder_(folder, AI_INBOX_NAMES[i]);
-        if (inboxFile) break;
-      }
-      if (!inboxFile) {
+      const candidate = findLatestInboxCandidate_(folder, false);
+      if (!candidate) {
         return jsonOut_({
           ok: true,
           found: false,
@@ -85,14 +82,17 @@ function doGet(e) {
           opsFolderUrl: 'https://drive.google.com/drive/folders/' + OPS_FOLDER_ID
         });
       }
-      const rawText = inboxFile.getBlob().getDataAsString('UTF-8') || '';
       return jsonOut_({
         ok: true,
-        found: Boolean(rawText.trim()),
-        fileName: inboxFile.getName(),
-        updatedAt: inboxFile.getLastUpdated().toISOString(),
-        rawText
+        found: true,
+        fileName: candidate.fileName,
+        updatedAt: candidate.updatedAt,
+        rawText: candidate.rawText
       });
+    }
+
+    if (action === 'state' && params.includeReviews === '1') {
+      try { syncAiInboxToDriveReviews_(); } catch (_) {}
     }
 
     const stateFile = findFileInFolder_(folder, STATE_FILE_NAME);
@@ -110,10 +110,12 @@ function doGet(e) {
     }
 
     if (action === 'state') {
-      return jsonOut_({
-        ok: true,
-        state: stateObj
-      });
+      const out = { ok: true, state: stateObj };
+      if (params.includeReviews === '1') {
+        const revFile = findFileInFolder_(folder, AI_REVIEWS_FILE_NAME);
+        out.reviews = revFile ? JSON.parse(revFile.getBlob().getDataAsString('UTF-8')) : { version: 1, batches: [] };
+      }
+      return jsonOut_(out);
     }
 
     return jsonOut_({ ok: false, error: 'Unknown action' });
@@ -153,6 +155,100 @@ function saveAiReviewBatchToDrive_(pack, targetLabel) {
 function authorizeExternalRequest() {
   // Run once in GAS Editor to authorize script.external_request scope.
   UrlFetchApp.fetch('https://generativelanguage.googleapis.com/', { muteHttpExceptions: true });
+}
+
+function getProcessedInboxSigs_() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty(PROCESSED_INBOX_SIGS_KEY) || '[]';
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function markInboxSigProcessed_(sig) {
+  const sigs = getProcessedInboxSigs_().filter((x) => x !== sig);
+  sigs.unshift(sig);
+  PropertiesService.getScriptProperties().setProperty(PROCESSED_INBOX_SIGS_KEY, JSON.stringify(sigs.slice(0, 30)));
+}
+
+function findLatestInboxCandidate_(folder, skipProcessed) {
+  const processed = skipProcessed ? getProcessedInboxSigs_() : [];
+  for (let i = 0; i < AI_INBOX_NAMES.length; i++) {
+    const f = findFileInFolder_(folder, AI_INBOX_NAMES[i]);
+    if (!f) continue;
+    const sig = f.getId() + ':' + f.getLastUpdated().getTime();
+    if (skipProcessed && processed.indexOf(sig) >= 0) continue;
+    const rawText = f.getBlob().getDataAsString('UTF-8') || '';
+    if (rawText.trim()) {
+      return { sig, fileName: f.getName(), updatedAt: f.getLastUpdated().toISOString(), rawText };
+    }
+  }
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const docs = DriveApp.searchFiles('mimeType = "application/vnd.google-apps.document" and trashed = false and modifiedDate >= "' + since + '"');
+  const candidates = [];
+  while (docs.hasNext() && candidates.length < 10) {
+    candidates.push(docs.next());
+  }
+  candidates.sort((a, b) => b.getLastUpdated().getTime() - a.getLastUpdated().getTime());
+  for (let i = 0; i < candidates.length; i++) {
+    const docFile = candidates[i];
+    const sig = docFile.getId() + ':' + docFile.getLastUpdated().getTime();
+    if (skipProcessed && processed.indexOf(sig) >= 0) continue;
+    try {
+      const text = DocumentApp.openById(docFile.getId()).getBody().getText() || '';
+      if (text.indexOf('systan_ai_review') >= 0) {
+        return { sig, fileName: docFile.getName(), updatedAt: docFile.getLastUpdated().toISOString(), rawText: text };
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function syncAiInboxToDriveReviews_() {
+  const folder = DriveApp.getFolderById(OPS_FOLDER_ID);
+  const cand = findLatestInboxCandidate_(folder, true);
+  if (!cand) return null;
+  const jsonText = extractGeminiJsonText_(cand.rawText);
+  if (!jsonText) return null;
+  const parsed = JSON.parse(jsonText);
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+  if (!rawItems.length) return null;
+  const items = rawItems.filter((it) => it && typeof it === 'object' && (it.wid || it.word));
+  if (!items.length) return null;
+  const batch = saveAiReviewBatchToDrive_(
+    {
+      generatedAt: new Date().toISOString(),
+      model: 'gemini-pro-drive-auto',
+      summary: String(parsed.summary || (items.length + '語の復習メモを自動保存しました。')),
+      items
+    },
+    'Drive自動保存 (' + cand.fileName + ')'
+  );
+  markInboxSigProcessed_(cand.sig);
+  return batch;
+}
+
+function autoSyncAiInboxTrigger() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  try {
+    syncAiInboxToDriveReviews_();
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
+}
+
+function setupAutoSaveTrigger() {
+  const triggers = ScriptApp.getProjectTriggers();
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'autoSyncAiInboxTrigger') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('autoSyncAiInboxTrigger').timeBased().everyMinutes(10).create();
+  syncAiInboxToDriveReviews_();
 }
 
 function doPost(e) {
