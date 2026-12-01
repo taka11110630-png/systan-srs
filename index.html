@@ -289,9 +289,10 @@
   .syn-word { font-size: 16px; font-weight: 800; }
 
   /* Grade Bar */
-  .grade-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+  .grade-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+  @media (max-width: 520px) { .grade-bar { grid-template-columns: repeat(2, 1fr); } }
   .grade-btn {
-    padding: 14px 8px; border-radius: 13px; border: 2px solid var(--border);
+    padding: 12px 6px; border-radius: 13px; border: 2px solid var(--border);
     display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--surface);
   }
   .grade-btn.g-x { border-color: var(--x-bg); }
@@ -300,6 +301,8 @@
   .grade-btn.g-tri:hover, .grade-btn.g-tri.recommended { background: var(--tri-bg); border-color: var(--tri-fg); }
   .grade-btn.g-ok { border-color: var(--ok-bg); }
   .grade-btn.g-ok:hover, .grade-btn.g-ok.recommended { background: var(--ok-bg); border-color: var(--ok-fg); }
+  .grade-btn.g-easy { border-color: #dbeafe; }
+  .grade-btn.g-easy:hover, .grade-btn.g-easy.recommended { background: #dbeafe; border-color: #1d4ed8; }
   .grade-main { font-size: 15px; font-weight: 800; }
   .grade-next { font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
   .grade-rec-tag { font-size: 10px; font-weight: 700; color: var(--accent); }
@@ -720,6 +723,23 @@
       </div>
     </div>
 
+    <div class="card" id="fsrsConfigBar" style="padding:10px 14px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; font-size:12px;">
+      <div class="row" style="gap:8px; flex-wrap:wrap;">
+        <span style="font-weight:700;">🧠 FSRS目標記憶率:</span>
+        <select id="fsrsRetentionSel" style="padding:4px 8px; border-radius:8px; border:1px solid var(--border); font-size:12px;">
+          <option value="0.85">0.85 (標準)</option>
+          <option value="0.90" selected>0.90 (推奨)</option>
+          <option value="0.94">0.94 (直前)</option>
+        </select>
+        <span id="fsrsExamBoostBadge" class="badge tri" style="display:none;">🔥 試験14日以内: R=0.94ブースト</span>
+      </div>
+      <div class="row" style="gap:8px; flex-wrap:wrap;">
+        <label for="fsrsExamDateInput" style="font-weight:700;">📅 目標試験日:</label>
+        <input type="date" id="fsrsExamDateInput" style="padding:4px 8px; border-radius:8px; border:1px solid var(--border); font-size:12px;" />
+        <span id="fsrsExamCountdown" class="muted"></span>
+      </div>
+    </div>
+
     <div class="row space-between">
       <div class="mode-bar" id="modeBar">
         <button class="mode-pill active" data-mode="auto">今日の復習（基本・英→日＋型）</button>
@@ -727,6 +747,7 @@
         <button class="mode-pill" data-mode="new50">新規 +50語</button>
         <button class="mode-pill" data-mode="patterns">📐 型あり単語だけ</button>
         <button class="mode-pill" data-mode="weak">弱点集中（×/△）</button>
+        <button class="mode-pill" data-mode="free_recall">📝 白紙記述テスト</button>
         <button class="mode-pill" data-mode="stage5">多義語（Stage 5）</button>
         <button class="mode-pill" data-mode="cloze">応用：フレーズ穴埋め</button>
       </div>
@@ -926,10 +947,29 @@
       </div>
       <div class="forecast-grid" id="forecastChart"></div>
       <div class="muted" style="font-size:12px; background:var(--surface-2); padding:10px 12px; border-radius:10px;">
-        <strong>自動間隔ルール</strong>:
-        <span class="badge ok">レ (≤2秒)</span> 10分→1日→3日→7日→×2.3倍 ／
-        <span class="badge tri">🔺 (>2秒・迷い)</span> 間隔を維持または×0.8倍 ／
-        <span class="badge x">❌ (忘れた)</span> 5枚後に再テスト→翌日→3日後に再定着
+        <strong>FSRS × 検索強度ルール</strong>:
+        <span class="badge ok">Good / Easy</span> 安定性Sをモード係数(4択0.6 / 穴埋め0.85 / 白紙記述1.2)で補正 ／
+        <span class="badge tri">Hard</span> 粘って想起（ヒント≥2 or 時間&gt;1.5倍） ／
+        <span class="badge x">Again</span> 3〜5枚後に遅延再テスト
+      </div>
+    </div>
+
+    <div class="card stack" id="fsrsAnalyticsCard">
+      <div class="row space-between">
+        <h2 style="margin:0; font-size:16px;">📊 FSRS 記憶安定性 S 分布 ＆ ミス6分類分析</h2>
+        <span class="muted" id="fsrsMasteredSummary" style="font-size:12px;"></span>
+      </div>
+      <div id="fsrsStabilityDist" class="stack" style="gap:8px;"></div>
+      <div style="border-top:1px solid var(--border); padding-top:12px;">
+        <div style="font-size:13px; font-weight:700; margin-bottom:8px;">ミス6分類別の苦手割合</div>
+        <div id="fsrsMistakeChart" class="stack" style="gap:6px;"></div>
+      </div>
+      <div style="border-top:1px solid var(--border); padding-top:12px;">
+        <div class="row space-between" style="margin-bottom:8px;">
+          <div style="font-size:13px; font-weight:700;">🩸 要注意問題（Leech: lapses ≥ 3）</div>
+          <button id="fsrsDrillLeechBtn" class="primary" style="font-size:12px; padding:5px 12px;" disabled>ワンタップ再演習</button>
+        </div>
+        <div id="fsrsLeechList" class="stack" style="gap:6px;"></div>
       </div>
     </div>
 
@@ -1960,38 +2000,138 @@ const EMBEDDED_BUNDLE = null;
       </div>`;
   }
 
-  // --- SRS Engine ---
-  function previewNext(card, grade, latencyMs = 1500) {
+  // --- FSRS-5 + Retrieval Strength Engine ---
+  const FSRS_W = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
+  const FSRS_MODE_ALPHA = {
+    multiple_choice: 0.6,
+    fill_in_blank: 0.85,
+    free_recall: 1.2
+  };
+  const FSRS_GRADE_NUM = { x: 1, tri: 2, ok: 3, easy: 4 };
+
+  function getFsrsSettings() {
+    if (!state.fsrsSettings || typeof state.fsrsSettings !== "object") {
+      state.fsrsSettings = { desiredRetention: 0.90, examDate: null };
+    }
+    return state.fsrsSettings;
+  }
+
+  function getDaysUntilExam() {
+    const fs = getFsrsSettings();
+    if (!fs.examDate) return null;
+    const examEnd = new Date(fs.examDate + "T23:59:59");
+    if (isNaN(examEnd.getTime())) return null;
+    return Math.ceil((examEnd.getTime() - Date.now()) / DAY_MS);
+  }
+
+  function getEffectiveRetention() {
+    const fs = getFsrsSettings();
+    const base = Number(fs.desiredRetention) || 0.90;
+    const days = getDaysUntilExam();
+    if (days !== null && days >= 0 && days <= 14) {
+      return Math.max(base, 0.94);
+    }
+    return base;
+  }
+
+  function fsrsIntervalFromStability(s, r) {
+    const factor = 19 / 81;
+    const iv = (s / factor) * (Math.pow(r, -1 / 0.5) - 1);
+    return Math.max(1, Math.round(iv));
+  }
+
+  function recommendFsrsRating(isCorrect, responseTimeSec, targetTimeSec = 15, hintsUsed = 0) {
+    if (!isCorrect) return "x";
+    const ratio = responseTimeSec / Math.max(1, targetTimeSec);
+    if (hintsUsed >= 2 || ratio > 1.5) return "tri";
+    if (hintsUsed === 1 || ratio > 0.8) return "ok";
+    return "easy";
+  }
+
+  function isMasteredCard(c) {
+    return Boolean(c && (c.fsrsS || c.iv || 0) >= 21 && c.masteredFreeRecall);
+  }
+
+  function previewNext(card, grade, latencyMs = 1500, opts = {}) {
     const c = { ...card };
-    const ef = c.ef || 2.30;
+    const mode = opts.mode || "fill_in_blank";
+    const hintsUsed = Number(opts.hintsUsed || 0);
+    const targetTimeSec = Number(opts.targetTimeSec || 15);
+    const responseTimeSec = Math.max(0.2, latencyMs / 1000);
+    const alpha = FSRS_MODE_ALPHA[mode] ?? 0.85;
+    const r = getEffectiveRetention();
+    const g = FSRS_GRADE_NUM[grade] || 3;
+
+    const sBefore = (c.fsrsS && c.fsrsS > 0) ? c.fsrsS : Math.max(0, c.iv || 0);
+    const dBefore = (c.fsrsD && c.fsrsD >= 1) ? c.fsrsD : clamp(11 - ((c.ef || 2.3) * 2.5), 1, 10);
+    const elapsedDays = c.lastReviewTs ? Math.max(0, (Date.now() - c.lastReviewTs) / DAY_MS) : Math.max(0, c.iv || 0);
     const isFast = latencyMs <= 1200;
+    const newStreak = isFast ? (c.streakFast || 0) + 1 : 0;
+
+    // FSRS-5 難易度 D 更新
+    const initD = (gradeVal) => clamp(FSRS_W[4] - Math.exp(FSRS_W[5] * (gradeVal - 1)) + 1, 1, 10);
+    let dNext = c.st === "new" ? initD(g) : clamp(dBefore - FSRS_W[6] * (g - 3), 1, 10);
+    dNext = +(FSRS_W[7] * initD(4) + (1 - FSRS_W[7]) * dNext).toFixed(4);
+
     if (grade === "x") {
+      // 不正解：FSRS忘却後安定性 S'_f をそのまま使用（α補正なし）
+      const sForget = sBefore > 0
+        ? Math.max(0.1, +(FSRS_W[11] * Math.pow(dNext, -FSRS_W[12]) * (Math.pow(sBefore + 1, FSRS_W[13]) - 1) * Math.exp(FSRS_W[14] * (1 - r))).toFixed(3))
+        : FSRS_W[0];
       const regrad = c.iv > 0 ? clamp(Math.round(c.iv * 0.25), 3, 7) : 3;
       return {
-        label: "10分後 (5枚後再テスト)",
-        next: { ...c, st:"relearning", step:0, regradIv:regrad, ef:Math.max(1.50, +(ef-0.20).toFixed(2)), lapses:(c.lapses||0)+1, streakFast:0, lastGrade:"x", due:todayStr(0), dueTs:Date.now()+10*MIN_MS }
+        label: "10分後 (再テスト)",
+        next: {
+          ...c, st: "relearning", step: 0, regradIv: regrad,
+          ef: Math.max(1.50, +((c.ef || 2.3) - 0.20).toFixed(2)),
+          lapses: (c.lapses || 0) + 1, streakFast: 0, lastGrade: "x",
+          due: todayStr(0), dueTs: Date.now() + 10 * MIN_MS,
+          fsrsS: sForget, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall: false
+        }
       };
     }
-    if (grade === "tri") {
-      if (c.st === "new" || c.st === "learning" || c.st === "relearning") {
-        const d = c.step <= 1 ? 1 : 2;
-        return { label:`${d}日後`, next:{ ...c, st:"learning", step:Math.max(1, c.step), iv:d, ef:Math.max(1.50, +(ef-0.12).toFixed(2)), reps:(c.reps||0)+1, streakFast:0, lastGrade:"tri", due:todayStr(d), dueTs:0 } };
+
+    // 正解時：FSRS 安定性更新 + 検索負荷係数 α_mode 補正
+    let sAfter;
+    if (c.st === "new" || sBefore <= 0) {
+      sAfter = FSRS_W[g - 1];
+    } else {
+      const retrievability = Math.pow(1 + (19 / 81) * (elapsedDays / Math.max(0.1, sBefore)), -0.5);
+      const hardPenalty = g === 2 ? FSRS_W[15] : 1;
+      const easyBonus = g === 4 ? FSRS_W[16] : 1;
+      const inc = Math.exp(FSRS_W[8]) * (11 - dNext) * Math.pow(sBefore, -FSRS_W[9]) * (Math.exp(FSRS_W[10] * (1 - retrievability)) - 1) * hardPenalty * easyBonus;
+      sAfter = sBefore * (1 + inc);
+    }
+
+    const deltaS = sAfter - sBefore;
+    const sFinal = Math.max(0.2, +(sBefore + deltaS * alpha).toFixed(3));
+    let ivDays = fsrsIntervalFromStability(sFinal, r);
+
+    // 試験日キャップ
+    const daysToExam = getDaysUntilExam();
+    if (daysToExam !== null && daysToExam >= 0 && ivDays > daysToExam) {
+      ivDays = Math.max(0, daysToExam);
+    }
+
+    // 卒業ゲート判定
+    let masteredFreeRecall = Boolean(c.masteredFreeRecall);
+    if (mode === "free_recall" && hintsUsed === 0 && responseTimeSec <= targetTimeSec) {
+      masteredFreeRecall = true;
+    }
+
+    const nextSt = (c.st === "new" || c.st === "relearning") && ivDays < 3 ? "learning" : "review";
+    const nextEf = g === 2 ? Math.max(1.50, +((c.ef || 2.3) - 0.12).toFixed(2)) : Math.min(2.80, +((c.ef || 2.3) + (g === 4 ? 0.08 : 0.05)).toFixed(2));
+    return {
+      label: `${ivDays}日後`,
+      next: {
+        ...c, st: nextSt, step: Math.min(3, (c.step || 0) + 1), iv: ivDays,
+        ef: nextEf, reps: (c.reps || 0) + 1,
+        streakFast: g === 2 ? 0 : (newStreak >= 3 ? 0 : newStreak),
+        lastGrade: grade === "easy" ? "ok" : grade,
+        due: todayStr(ivDays), dueTs: 0,
+        fsrsS: sFinal, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall
       }
-      const d = c.iv <= 7 ? Math.max(2, c.iv) : Math.max(5, Math.round(c.iv * 0.80));
-      return { label:`${d}日後`, next:{ ...c, st:"review", iv:d, ef:Math.max(1.50, +(ef-0.12).toFixed(2)), reps:(c.reps||0)+1, streakFast:0, lastGrade:"tri", due:todayStr(d), dueTs:0 } };
-    }
-    const newStreak = isFast ? (c.streakFast||0)+1 : 0;
-    if (c.st === "new" || c.st === "learning" || c.st === "relearning") {
-      if (c.step === 0) return { label:"翌日 (1日後)", next:{ ...c, st:"learning", step:1, iv:1, reps:(c.reps||0)+1, streakFast:newStreak, lastGrade:"ok", due:todayStr(1), dueTs:0 } };
-      if (c.step === 1) return { label:"3日後", next:{ ...c, st:"learning", step:2, iv:3, reps:(c.reps||0)+1, streakFast:newStreak, lastGrade:"ok", due:todayStr(3), dueTs:0 } };
-      const gIv = c.st === "relearning" ? (c.regradIv||5) : 7;
-      return { label:`${gIv}日後 (定着へ)`, next:{ ...c, st:"review", step:3, iv:gIv, ef:Math.min(2.80, +(ef+0.05).toFixed(2)), reps:(c.reps||0)+1, streakFast:newStreak, lastGrade:"ok", due:todayStr(gIv), dueTs:0 } };
-    }
-    const fuzz = 0.96 + Math.random()*0.08;
-    const bonus = newStreak >= 3 ? 1.15 : 1.0;
-    const baseIv = Math.max(3, c.iv || 7);
-    const d = clamp(Math.round(baseIv * ef * fuzz * bonus), baseIv + 1, 120);
-    return { label:`${d}日後`, next:{ ...c, st:"review", iv:d, ef:Math.min(2.80, +(ef+0.08).toFixed(2)), reps:(c.reps||0)+1, streakFast:newStreak>=3?0:newStreak, lastGrade:"ok", due:todayStr(d), dueTs:0 } };
+    };
   }
 
   // --- Queue Builder (Calm default: EN->JP + Pattern! Waits on Start screen until user presses Start!) ---
@@ -2005,6 +2145,7 @@ const EMBEDDED_BUNDLE = null;
     new50: "新規 +50語（1日分バッチ）",
     patterns: "📐 単語の型がある単語だけ演習",
     weak: "弱点集中（教材 ❌ / 🔺）",
+    free_recall: "📝 白紙記述テスト（free_recall強制）",
     stage5: "多義語（Stage 5）",
     cloze: "応用：ミニフレーズ穴埋め"
   };
@@ -2029,16 +2170,13 @@ const EMBEDDED_BUNDLE = null;
       const c = state.cards[w.id];
       if (!c || c.st === "new") continue;
       if (isDueToday(c)) {
-        let prio = 30;
-        if (c.st === "relearning" && c.step === 0) prio = 0;
-        else if (c.iv <= 3) prio = 10;
-        else if (w.mk === "x" || w.mk === "tri" || (c.lapses||0) >= 2) prio = 20;
-        else if (c.st === "audit") prio = 35;
-        const overdue = c.due ? Math.max(0, dateDiffDays(t, c.due)) : 0;
-        due.push({ w, c, prio, score: prio - (overdue/Math.max(1, c.iv||1))*2 + (c.ef||2.3) });
+        const overdueDays = c.due ? Math.max(0, dateDiffDays(t, c.due)) : 0;
+        const overdueRatio = overdueDays / Math.max(1, c.iv || 1);
+        const lapses = c.lapses || 0;
+        due.push({ w, c, overdueRatio, lapses });
       }
     }
-    due.sort((a, b) => a.prio - b.prio || a.score - b.score);
+    due.sort((a, b) => (b.overdueRatio - a.overdueRatio) || (b.lapses - a.lapses));
     return limit > 0 ? due.slice(0, limit) : due;
   }
 
@@ -2059,6 +2197,8 @@ const EMBEDDED_BUNDLE = null;
       sessionQueue = sorted.slice(0, 35).map(w => ({ id: w.id, cardMode: "en2jp" }));
     } else if (mode === "weak") {
       sessionQueue = allWords.filter(w => w.mk === "x" || w.mk === "tri" || (state.cards[w.id] && state.cards[w.id].lapses >= 2)).slice(0, 40).map(w => ({ id: w.id, cardMode: "en2jp" }));
+    } else if (mode === "free_recall") {
+      sessionQueue = allWords.filter(w => w.s <= 3).slice(0, 30).map(w => ({ id: w.id, cardMode: "free_recall" }));
     } else if (mode === "stage5") {
       sessionQueue = allWords.filter(w => w.s === 5).slice(0, 30).map(w => ({ id: w.id, cardMode: "en2jp" }));
     } else if (mode === "cloze") {
@@ -2138,6 +2278,34 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("undoBtn").disabled = undoStack.length === 0;
     const fUndo = document.getElementById("focusUndoBtn");
     if (fUndo) fUndo.disabled = undoStack.length === 0;
+
+    // FSRS 設定バー同期
+    const fs = getFsrsSettings();
+    const retSel = document.getElementById("fsrsRetentionSel");
+    const dateInp = document.getElementById("fsrsExamDateInput");
+    const boostBadge = document.getElementById("fsrsExamBoostBadge");
+    const cdEl = document.getElementById("fsrsExamCountdown");
+    if (retSel && !retSel.dataset.bound) {
+      retSel.dataset.bound = "1";
+      retSel.addEventListener("change", () => {
+        getFsrsSettings().desiredRetention = Number(retSel.value) || 0.90;
+        saveState();
+        renderStats();
+      });
+    }
+    if (dateInp && !dateInp.dataset.bound) {
+      dateInp.dataset.bound = "1";
+      dateInp.addEventListener("change", () => {
+        getFsrsSettings().examDate = dateInp.value || null;
+        saveState();
+        renderStats();
+      });
+    }
+    if (retSel) retSel.value = String(fs.desiredRetention || 0.90);
+    if (dateInp) dateInp.value = fs.examDate || "";
+    const daysLeft = getDaysUntilExam();
+    if (boostBadge) boostBadge.style.display = (daysLeft !== null && daysLeft >= 0 && daysLeft <= 14) ? "inline-flex" : "none";
+    if (cdEl) cdEl.textContent = daysLeft !== null ? (daysLeft >= 0 ? `あと ${daysLeft} 日` : "試験終了") : "";
   }
 
   function renderStudy() {
@@ -2231,7 +2399,9 @@ const EMBEDDED_BUNDLE = null;
         ${!focus && hasPat ? `<div class="muted" style="font-size:12px; margin-top:6px;">💡 意味といっしょに<strong>「単語の型」</strong>も思い出してみよう</div>` : ""}`;
     }
 
-    const pX = previewNext(c, "x", 3000), pTri = previewNext(c, "tri", 3000), pOk = previewNext(c, "ok", 1400);
+    const studyMode = qItem.cardMode === "free_recall" ? "free_recall" : qItem.cardMode === "cloze" ? "fill_in_blank" : "fill_in_blank";
+    const pX = previewNext(c, "x", 3000, { mode: studyMode }), pTri = previewNext(c, "tri", 3000, { mode: studyMode }), pOk = previewNext(c, "ok", 1800, { mode: studyMode }), pEasy = previewNext(c, "easy", 900, { mode: studyMode });
+    const masteredBadge = isMasteredCard(c) ? `<span class="badge ok">🏆 習得済</span>` : "";
 
     const hookHtml = renderMergedHookPanelHtml(w.id, state.showConfusable);
 
@@ -2293,9 +2463,10 @@ const EMBEDDED_BUNDLE = null;
         ${focus ? renderQuizDetailsHtml(studyDetailsInner) : `${renderPatternHtml(w.pt)}${studyDetailsInner}`}
 
         <div class="grade-bar">
-          <button class="grade-btn g-x" id="gradeX"><span class="grade-main" style="color:var(--x-fg);">❌ 忘れた</span><span class="grade-next">→ ${pX.label}</span></button>
-          <button class="grade-btn g-tri" id="gradeTri"><span class="grade-main" style="color:var(--tri-fg);">🔺 迷った/&gt;2秒</span><span class="grade-next">→ ${pTri.label}</span><span class="grade-rec-tag" id="recTri" style="display:none;">推奨</span></button>
-          <button class="grade-btn g-ok" id="gradeOk"><span class="grade-main" style="color:var(--ok-fg);">レ 即答/≤2秒</span><span class="grade-next">→ ${pOk.label}</span><span class="grade-rec-tag" id="recOk" style="display:none;">推奨</span></button>
+          <button class="grade-btn g-x" id="gradeX"><span class="grade-main" style="color:var(--x-fg);">❌ Again</span><span class="grade-next">→ ${pX.label}</span></button>
+          <button class="grade-btn g-tri" id="gradeTri"><span class="grade-main" style="color:var(--tri-fg);">🔺 Hard</span><span class="grade-next">→ ${pTri.label}</span><span class="grade-rec-tag" id="recTri" style="display:none;">推奨</span></button>
+          <button class="grade-btn g-ok" id="gradeOk"><span class="grade-main" style="color:var(--ok-fg);">レ Good</span><span class="grade-next">→ ${pOk.label}</span><span class="grade-rec-tag" id="recOk" style="display:none;">推奨</span></button>
+          <button class="grade-btn g-easy" id="gradeEasy"><span class="grade-main" style="color:#1d4ed8;">⚡ Easy</span><span class="grade-next">→ ${pEasy.label}</span><span class="grade-rec-tag" id="recEasy" style="display:none;">推奨</span></button>
         </div>
       </div>
     </div>`;
@@ -2310,6 +2481,7 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("gradeX")?.addEventListener("click", () => submitGrade("x"));
     document.getElementById("gradeTri")?.addEventListener("click", () => submitGrade("tri"));
     document.getElementById("gradeOk")?.addEventListener("click", () => submitGrade("ok"));
+    document.getElementById("gradeEasy")?.addEventListener("click", () => submitGrade("easy"));
     const noteInputEl = document.getElementById("userNoteInput");
     noteInputEl?.addEventListener("input", e => { c.note = e.target.value; scheduleDebouncedSave(); });
     noteInputEl?.addEventListener("blur", () => { flushDebouncedSave(); });
@@ -2339,12 +2511,16 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("preFlipActions").style.display = "none";
     document.getElementById("answerArea").style.display = "flex";
     if (!timerEnabled && !hintUsed) return;
-    if (hintUsed || cardLatencyMs > 2000) {
+    const rec = recommendFsrsRating(true, cardLatencyMs / 1000, 15, hintUsed ? 1 : 0);
+    if (rec === "tri") {
       document.getElementById("gradeTri")?.classList.add("recommended");
       const r = document.getElementById("recTri"); if (r) { r.style.display = "inline"; r.textContent = hintUsed ? "ヒント使用・推奨" : `${(cardLatencyMs/1000).toFixed(1)}秒・推奨`; }
+    } else if (rec === "easy") {
+      document.getElementById("gradeEasy")?.classList.add("recommended");
+      const r = document.getElementById("recEasy"); if (r) { r.style.display = "inline"; r.textContent = `${(cardLatencyMs/1000).toFixed(1)}秒・即答！`; }
     } else {
       document.getElementById("gradeOk")?.classList.add("recommended");
-      const r = document.getElementById("recOk"); if (r) { r.style.display = "inline"; r.textContent = `${(cardLatencyMs/1000).toFixed(1)}秒・即答！`; }
+      const r = document.getElementById("recOk"); if (r) { r.style.display = "inline"; r.textContent = `${(cardLatencyMs/1000).toFixed(1)}秒・推奨`; }
     }
   }
   function submitGrade(grade) {
@@ -2354,13 +2530,15 @@ const EMBEDDED_BUNDLE = null;
     const c = getCard(w.id);
     undoStack.push({ id:w.id, prevCard:JSON.parse(JSON.stringify(c)), prevIndex:sessionIndex, grade, queueLen:sessionQueue.length });
     if (undoStack.length > 20) undoStack.shift();
-    state.cards[w.id] = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500).next;
+    const studyMode = qItem.cardMode === "free_recall" ? "free_recall" : "fill_in_blank";
+    state.cards[w.id] = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, { mode: studyMode, hintsUsed: hintUsed ? 1 : 0, targetTimeSec: 15 }).next;
     const t = todayStr(0);
     if (!state.daily[t]) state.daily[t] = { done:0, ok:0, tri:0, x:0 };
-    state.daily[t].done += 1; state.daily[t][grade] += 1;
+    const dailyKey = grade === "easy" ? "ok" : grade;
+    state.daily[t].done += 1; state.daily[t][dailyKey] += 1;
     if (grade === "x") {
-      sessionQueue.splice(Math.min(sessionQueue.length, sessionIndex + 6), 0, { id:w.id, cardMode:"en2jp" });
-      toast(`❌「${w.w}」を5枚後に再テストします`);
+      sessionQueue.splice(Math.min(sessionQueue.length, sessionIndex + 5), 0, { id:w.id, cardMode:qItem.cardMode || "en2jp" });
+      toast(`❌「${w.w}」を4枚後に再テストします`);
     }
     saveState(); sessionIndex += 1; renderStudy();
   }
@@ -2582,6 +2760,80 @@ const EMBEDDED_BUNDLE = null;
       const b = batches.get(btn.dataset.batch); if (!b) return;
       switchTab("study"); buildQueue("batch", b.words, `Stage ${b.stage} #${b.words[0].n}–${b.words[b.words.length-1].n}`);
     }));
+
+    // FSRS 記憶安定性 S 分布・ミス6分類・Leech 分析
+    let danger = 0, learning = 0, longTerm = 0, mastered = 0;
+    const leeches = [];
+    for (const w of allWords) {
+      const c = state.cards[w.id];
+      if (!c || c.st === "new") continue;
+      const s = c.fsrsS || c.iv || 0;
+      if (s < 3) danger++;
+      else if (s < 21) learning++;
+      else { longTerm++; if (isMasteredCard(c)) mastered++; }
+      if ((c.lapses || 0) >= 3) leeches.push({ w, c });
+    }
+    const totalActive = Math.max(1, danger + learning + longTerm);
+    const msEl = document.getElementById("fsrsMasteredSummary");
+    if (msEl) msEl.textContent = `習得完了(S≥21日 & 白紙記述): ${mastered}問`;
+    const distEl = document.getElementById("fsrsStabilityDist");
+    if (distEl) {
+      const rows = [
+        { label: "危険 (S < 3日)", cnt: danger, color: "var(--x-fg)" },
+        { label: "定着中 (3〜20日)", cnt: learning, color: "var(--tri-fg)" },
+        { label: "長期定着 (S ≥ 21日)", cnt: longTerm, color: "var(--ok-fg)" }
+      ];
+      distEl.innerHTML = rows.map(r => {
+        const pct = Math.round((r.cnt / totalActive) * 100);
+        return `<div style="font-size:12px;">
+          <div class="row space-between"><span>${r.label}</span><strong class="mono">${r.cnt}問 (${pct}%)</strong></div>
+          <div class="pbar" style="margin-top:3px;"><div style="width:${pct}%; background:${r.color}; height:100%;"></div></div>
+        </div>`;
+      }).join("");
+    }
+
+    const errLabels = {
+      knowledge_gap: "知識不足", misunderstanding: "理解のズレ", misreading: "読み間違い",
+      careless: "ケアレス", confusion: "混同", order_error: "順番ミス"
+    };
+    const errCounts = { knowledge_gap: 0, misunderstanding: 0, misreading: 0, careless: 0, confusion: 0, order_error: 0 };
+    for (const tags of Object.values(state.errTags || {})) {
+      if (!Array.isArray(tags)) continue;
+      for (const tg of tags) if (errCounts[tg] !== undefined) errCounts[tg]++;
+    }
+    const maxErr = Math.max(1, ...Object.values(errCounts));
+    const mcEl = document.getElementById("fsrsMistakeChart");
+    if (mcEl) {
+      mcEl.innerHTML = Object.entries(errLabels).map(([k, lbl]) => {
+        const cnt = errCounts[k];
+        const pct = Math.round((cnt / maxErr) * 100);
+        return `<div class="row" style="gap:8px; font-size:12px;">
+          <span style="width:78px; flex-shrink:0;">${lbl}</span>
+          <div class="pbar" style="flex:1;"><div style="width:${pct}%; background:var(--accent); height:100%;"></div></div>
+          <span class="mono" style="width:32px; text-align:right;">${cnt}</span>
+        </div>`;
+      }).join("");
+    }
+
+    leeches.sort((a, b) => (b.c.lapses || 0) - (a.c.lapses || 0));
+    const leechBtn = document.getElementById("fsrsDrillLeechBtn");
+    const leechList = document.getElementById("fsrsLeechList");
+    if (leechBtn) {
+      leechBtn.disabled = leeches.length === 0;
+      leechBtn.onclick = () => {
+        if (!leeches.length) return;
+        switchTab("study");
+        buildQueue("custom", leeches.map(x => x.w), `🩸 Leech集中 (${leeches.length}問)`);
+      };
+    }
+    if (leechList) {
+      leechList.innerHTML = leeches.length
+        ? leeches.slice(0, 10).map(x => `<div class="row space-between" style="font-size:12px; padding:6px 10px; background:var(--surface-2); border-radius:8px;">
+            <span><strong>${esc(x.w.w)}</strong> <span class="muted">${esc(x.w.m)}</span></span>
+            <span class="badge x">lapses: ${x.c.lapses}</span>
+          </div>`).join("")
+        : `<div class="muted" style="font-size:12px;">lapses ≥ 3 の要注意問題はありません。</div>`;
+    }
   }
   document.getElementById("batchStageFilter").addEventListener("change", renderSchedule);
 
@@ -4851,7 +5103,8 @@ const EMBEDDED_BUNDLE = null;
       }
 
       const effectiveGrade = (rawGrade === "ok" && (isSlow || loopState.hintUsed)) ? "tri" : rawGrade;
-      state.cards[w.id] = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500).next;
+      const loopStudyMode = loopState.round === 4 ? "multiple_choice" : loopState.round === 3 ? "free_recall" : "fill_in_blank";
+      state.cards[w.id] = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, { mode: loopStudyMode }).next;
 
       const t = todayStr(0);
       if (!state.daily[t]) state.daily[t] = { done:0, ok:0, tri:0, x:0 };
