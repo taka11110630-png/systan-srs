@@ -301,8 +301,8 @@
   .grade-btn.g-tri:hover, .grade-btn.g-tri.recommended { background: var(--tri-bg); border-color: var(--tri-fg); }
   .grade-btn.g-ok { border-color: var(--ok-bg); }
   .grade-btn.g-ok:hover, .grade-btn.g-ok.recommended { background: var(--ok-bg); border-color: var(--ok-fg); }
-  .grade-btn.g-easy { border-color: #dbeafe; }
-  .grade-btn.g-easy:hover, .grade-btn.g-easy.recommended { background: #dbeafe; border-color: #1d4ed8; }
+  .grade-btn.g-easy { border-color: var(--accent-soft); }
+  .grade-btn.g-easy:hover, .grade-btn.g-easy.recommended { background: var(--accent-soft); border-color: var(--accent); }
   .grade-main { font-size: 15px; font-weight: 800; }
   .grade-next { font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
   .grade-rec-tag { font-size: 10px; font-weight: 700; color: var(--accent); }
@@ -2466,7 +2466,7 @@ const EMBEDDED_BUNDLE = null;
           <button class="grade-btn g-x" id="gradeX"><span class="grade-main" style="color:var(--x-fg);">❌ Again</span><span class="grade-next">→ ${pX.label}</span></button>
           <button class="grade-btn g-tri" id="gradeTri"><span class="grade-main" style="color:var(--tri-fg);">🔺 Hard</span><span class="grade-next">→ ${pTri.label}</span><span class="grade-rec-tag" id="recTri" style="display:none;">推奨</span></button>
           <button class="grade-btn g-ok" id="gradeOk"><span class="grade-main" style="color:var(--ok-fg);">レ Good</span><span class="grade-next">→ ${pOk.label}</span><span class="grade-rec-tag" id="recOk" style="display:none;">推奨</span></button>
-          <button class="grade-btn g-easy" id="gradeEasy"><span class="grade-main" style="color:#1d4ed8;">⚡ Easy</span><span class="grade-next">→ ${pEasy.label}</span><span class="grade-rec-tag" id="recEasy" style="display:none;">推奨</span></button>
+          <button class="grade-btn g-easy" id="gradeEasy"><span class="grade-main" style="color:var(--accent);">⚡ Easy</span><span class="grade-next">→ ${pEasy.label}</span><span class="grade-rec-tag" id="recEasy" style="display:none;">推奨</span></button>
         </div>
       </div>
     </div>`;
