@@ -1322,3 +1322,74 @@ def test_T1_47_gemini_auto_assist_mocked_flow(env: TestEnv) -> None:
         assert s.page.locator(".gem-quiz-box").count() >= 1
         s.assert_no_errors()
 
+
+def test_T1_48_drive_mediated_gemini_pro_flow(env: TestEnv) -> None:
+    """Drive-mediated Gemini Pro flow pushes weakWordsMd, pulls systan_ai_inbox.json, and saves to IDB + Drive."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        captured_posts = []
+        mock_gas_url = "https://script.google.com/macros/s/MOCK_DRIVE_ID/exec"
+
+        def handle_gas(route):
+            import json
+            req = route.request
+            if req.method == "GET" and "action=pull_ai_inbox" in req.url:
+                inbox_payload = {
+                    "summary": "Drive経由の弱点整理",
+                    "items": [
+                        {
+                            "wid": "s1-1",
+                            "word": "achieve",
+                            "memo": "他動詞で目的語を直後に取る。",
+                            "confusion_point": "reach / accomplish との文脈差に注意。",
+                            "check_phrase": "achieve the goal (目標を達成する)",
+                            "mini_quiz": {
+                                "family": "transitive_trap",
+                                "level": "national",
+                                "stem": "She worked hard to (    ) her goal.",
+                                "ja": "彼女は目標を達成するために一生懸命働いた。",
+                                "choices": ["achieve", "achieve to", "arrive", "succeed"],
+                                "answer": 0,
+                                "why": "achieve は他動詞で前置詞不要。",
+                                "trap": "⚠️ achieve to にしない",
+                            },
+                        }
+                    ],
+                }
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "ok": True,
+                        "found": True,
+                        "fileName": "systan_ai_inbox.json",
+                        "rawText": "```json\n" + json.dumps(inbox_payload) + "\n```",
+                    }),
+                )
+                return
+            if req.method == "POST":
+                body = json.loads(req.post_data or "{}")
+                captured_posts.append(body)
+                route.fulfill(status=200, content_type="application/json", body='{"ok":true,"batchId":"gem-drive-1"}')
+                return
+            route.fulfill(status=200, content_type="application/json", body='{"ok":true}')
+
+        s.page.route("https://script.google.com/**", handle_gas)
+
+        switch_tab(s.page, "wiki")
+        s.page.locator("#syncUrlInput").fill(mock_gas_url)
+        s.page.locator("#syncKeyInput").fill("drive-secret")
+        s.page.locator("#syncSavePullBtn").click()
+
+        switch_tab(s.page, "loop")
+        open_ai_panel(s.page)
+        s.page.locator("#gemPushWeakDriveBtn").click()
+        s.page.wait_for_timeout(300)
+        assert any(p.get("weakWordsMd") for p in captured_posts), "weakWordsMd should be sent to GAS"
+
+        s.page.locator("#gemPullInboxBtn").click()
+        s.page.wait_for_function("() => !!document.querySelector('.gem-quiz-box')")
+        assert any(p.get("action") == "save_ai_review" for p in captured_posts), "save_ai_review should sync back to Drive"
+        s.assert_no_errors()
+

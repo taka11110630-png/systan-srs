@@ -168,7 +168,7 @@ function buildGeminiRequest_(words, options) {
   };
 
   const modelName = String(opts.model || GEMINI_DEFAULT_MODEL);
-  if (modelName.indexOf('gemini-2.5') === 0) {
+  if (modelName.indexOf('gemini-2.5-flash') === 0) {
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 

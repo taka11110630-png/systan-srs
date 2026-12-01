@@ -1503,7 +1503,12 @@ const EMBEDDED_BUNDLE = null;
         method: "POST",
         keepalive: !!opts.keepalive,
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ key: syncCfg.key, state, summaryMd: buildWikiSummaryMd() })
+        body: JSON.stringify({
+          key: syncCfg.key,
+          state,
+          summaryMd: buildWikiSummaryMd(),
+          weakWordsMd: typeof buildWeakWordsDriveMd === "function" ? buildWeakWordsDriveMd("weak_top", 5, "national") : ""
+        })
       });
       const data = await res.json();
       if (!data || !data.ok) throw new Error((data && data.error) || "sync failed");
@@ -5657,6 +5662,152 @@ const EMBEDDED_BUNDLE = null;
     }
   }
 
+  function buildWeakWordsDriveMd(sourceMode = "weak_top", limit = 5, level = "national") {
+    if (!state || !BUNDLE) return "";
+    const words = selectGeminiTargetWords(sourceMode, limit);
+    if (!words.length) return "";
+    const payloadWords = buildGeminiWordPayload(words);
+    const wordLines = payloadWords.map(w => {
+      const pats = w.patterns.length ? ` | 型: ${w.patterns.join(" / ")}` : "";
+      const tags = w.errTags.length ? ` | 弱点タグ: ${w.errTags.join(", ")}` : "";
+      const lat = w.avgMs ? ` | 平均想起: ${(w.avgMs / 1000).toFixed(1)}s` : "";
+      return `- wid: "${w.wid}" | 単語: ${w.word} (${w.pos}) | 意味: ${w.meaning}${pats}${tags}${lat}`;
+    }).join("\n");
+    return [
+      `# systan-srs 弱点復習リクエスト (${todayStr(0)})`,
+      `目標レベル: ${level}（common=共通テスト / march=MARCH関関同立 / national=旧帝大二次）`,
+      ``,
+      `以下の弱点英単語（${words.length}語）について、システム英単語・スタディサプリ英語の根拠に基づき、アプリ取込用の構造化 JSON のみを出力してください（不確かな語源は et: "" にすること）。`,
+      ``,
+      `### 対象弱点単語`,
+      wordLines,
+      ``,
+      `### 出力JSONスキーマ（このまま systan_ai_inbox.json に保存、またはコピーしてアプリへ取込）`,
+      "```json",
+      JSON.stringify({
+        summary: "今回の弱点傾向の短い総評（1〜2文）",
+        items: [
+          {
+            wid: payloadWords[0].wid,
+            word: payloadWords[0].word,
+            memo: "短い復習メモ（80字以内）",
+            confusion_point: "混同注意ポイント（類義語・前置詞・自動詞/他動詞・無生物主語）",
+            check_phrase: "暗唱用ミニフレーズ ＋ 日本語訳",
+            hook: { kn: "外来語リンク", et: "語源分解(不明なら空文字)", mn: "イメージ語呂", co: "コア15字以内" },
+            mini_quiz: {
+              family: "transitive_trap",
+              level,
+              stem: "空欄 (    ) を1つ含む入試レベル英文",
+              ja: "自然な日本語訳",
+              choices: ["選択肢0", "選択肢1", "選択肢2", "選択肢3"],
+              answer: 0,
+              why: "正解の根拠と他選択肢が不可な理由",
+              trap: "⚠️ 受験生が引っかかりやすい罠1行"
+            }
+          }
+        ]
+      }, null, 2),
+      "```"
+    ].join("\n");
+  }
+
+  async function importGeminiReviewJsonText(rawText, opts = {}) {
+    const cleaned = extractJsonStringFromRaw(rawText);
+    const parsed = JSON.parse(cleaned);
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error("有効な JSON オブジェクトではありません");
+    }
+    const rawItems = Array.isArray(parsed.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
+    if (!rawItems.length) {
+      throw new Error("items 配列が見つかりませんでした");
+    }
+    const items = [];
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== "object") continue;
+      const wid = String(raw.wid || raw.id || "").trim();
+      const wObj = wordsMap.get(wid) || allWords.find(x => x.w.toLowerCase() === String(raw.word || "").trim().toLowerCase());
+      const resolvedWid = wObj ? wObj.id : wid;
+      const word = String(raw.word || (wObj && wObj.w) || "").trim();
+      if (!resolvedWid || !word) continue;
+      const memo = String(raw.memo || "").trim();
+      const confusion = String(raw.confusion_point || "").trim();
+      const checkPhrase = String(raw.check_phrase || "").trim();
+      let miniQuiz = null;
+      if (raw.mini_quiz && Array.isArray(raw.mini_quiz.choices) && raw.mini_quiz.choices.length === 4) {
+        const ans = Number(raw.mini_quiz.answer);
+        if (Number.isInteger(ans) && ans >= 0 && ans <= 3 && raw.mini_quiz.stem) {
+          miniQuiz = {
+            id: `gem-${resolvedWid}-${Date.now().toString(36)}`,
+            wid: resolvedWid,
+            family: normalizeFamilyId(raw.mini_quiz.family || "vocab_confusable"),
+            level: normalizeLevel(raw.mini_quiz.level || "national"),
+            stem: String(raw.mini_quiz.stem).trim(),
+            ja: String(raw.mini_quiz.ja || "").trim(),
+            choices: raw.mini_quiz.choices.map(c => String(c || "").trim()),
+            answer: ans,
+            why: String(raw.mini_quiz.why || "").trim(),
+            trap: String(raw.mini_quiz.trap || "").trim(),
+            confusable_wids: []
+          };
+        }
+      }
+      const hook = (raw.hook && typeof raw.hook === "object" && (raw.hook.kn || raw.hook.et || raw.hook.mn || raw.hook.co))
+        ? { kn: String(raw.hook.kn || "").trim(), et: String(raw.hook.et || "").trim(), mn: String(raw.hook.mn || "").trim(), co: String(raw.hook.co || "").trim(), src: "gemini" }
+        : null;
+      items.push({
+        wid: resolvedWid,
+        word,
+        meaning: (wObj && wObj.m) || String(raw.meaning || ""),
+        memo: memo || `${word} の意味・語法を再確認しましょう。`,
+        confusion_point: confusion || "類似語・前置詞との組み合わせに注意。",
+        check_phrase: checkPhrase,
+        hook,
+        mini_quiz: miniQuiz
+      });
+    }
+    if (!items.length) {
+      throw new Error("取り込める有効な復習アイテムがありませんでした");
+    }
+    const batch = {
+      id: `gem-${Date.now().toString(36)}`,
+      generatedAt: new Date().toISOString(),
+      model: String(opts.model || "gemini-pro-drive"),
+      targetLabel: String(opts.targetLabel || "Gemini Pro (Drive/手動取込)"),
+      summary: String(parsed.summary || `${items.length}語の復習メモを取り込みました。`),
+      items
+    };
+    const nextBatches = [batch, ...((aiReviews && aiReviews.batches) || [])].slice(0, 20);
+    await saveAiReviewsToIDB({ version: 1, batches: nextBatches });
+
+    let mergeSummary = "";
+    if (opts.mergeToExt !== false) {
+      const hooksObj = {};
+      const clozeArr = [];
+      for (const it of items) {
+        if (it.hook) hooksObj[it.wid] = it.hook;
+        if (it.mini_quiz) clozeArr.push(it.mini_quiz);
+      }
+      if (Object.keys(hooksObj).length || clozeArr.length) {
+        try {
+          const merged = parseAndMergeExtJsonText(JSON.stringify({ hooks: hooksObj, cloze: clozeArr }));
+          await saveExtPackToIDB(merged.pack);
+          updateLoopExtBadge();
+          mergeSummary = `（拡張フック+${merged.addedHooks} / 4択+${merged.addedCloze}）`;
+        } catch (_) {}
+      }
+    }
+    if (syncCfg.enabled && syncCfg.url && syncCfg.key && navigator.onLine) {
+      try {
+        await fetch(syncCfg.url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ key: syncCfg.key, action: "save_ai_review", batch })
+        });
+      } catch (_) {}
+    }
+    return { batch, mergeSummary };
+  }
+
   function renderAiAssistantPanel() {
     const panel = document.getElementById("loopAiPanel");
     if (!panel) return;
@@ -5760,7 +5911,11 @@ const EMBEDDED_BUNDLE = null;
             <input id="gemMergeExtChk" type="checkbox" ${geminiAssistState.mergeToExt ? "checked" : ""} />
             生成した4択＆フックを周回特訓（AI拡張パック）にも自動追加
           </label>
-          <div class="row" style="gap:6px;">
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            <button id="gemPushWeakDriveBtn" style="font-size:12px; min-height:34px; padding:5px 10px;">☁️ 弱点リストをDriveへ送信</button>
+            <button id="gemOpenWebBtn" style="font-size:12px; min-height:34px; padding:5px 10px;">📋 コピーしてGemini Proを開く</button>
+            <button id="gemPullInboxBtn" style="font-size:12px; min-height:34px; padding:5px 10px;">☁️ Drive(inbox)から自動取込</button>
+            <button id="gemImportClipBtn" style="font-size:12px; min-height:34px; padding:5px 10px;">📥 クリップボードから一発取込</button>
             <button id="gemPullDriveBtn" style="font-size:12px; min-height:34px; padding:5px 10px;">☁️ Drive履歴を読込</button>
             <button id="gemRunBtn" class="primary" style="font-size:13px;" ${geminiAssistState.busy ? "disabled" : ""}>${geminiAssistState.busy ? "⏳ 生成中..." : "✨ Geminiで自動生成"}</button>
           </div>
@@ -5859,6 +6014,75 @@ const EMBEDDED_BUNDLE = null;
       geminiAssistState.selectedBatchIdx = 0;
       toast("AI復習メモ履歴を削除しました");
       renderAiAssistantPanel();
+    });
+    document.getElementById("gemPushWeakDriveBtn")?.addEventListener("click", async () => {
+      if (!syncCfg.url || !syncCfg.key) { toast("先に「Wiki連携」タブでGAS設定を行ってください"); return; }
+      const md = buildWeakWordsDriveMd(geminiAssistState.source, geminiAssistState.count, geminiAssistState.level);
+      if (!md) { toast("送信する弱点語が見つかりませんでした"); return; }
+      try {
+        const res = await fetch(syncCfg.url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ key: syncCfg.key, weakWordsMd: md })
+        });
+        const data = await res.json();
+        if (!data || !data.ok) throw new Error((data && data.error) || "送信エラー");
+        geminiAssistState.error = "";
+        toast("☁️ Drive に systan_weak_words_latest.md を保存しました！");
+      } catch (err) {
+        geminiAssistState.error = err.message || "Drive送信に失敗しました";
+        renderAiAssistantPanel();
+      }
+    });
+    document.getElementById("gemOpenWebBtn")?.addEventListener("click", async () => {
+      const md = buildWeakWordsDriveMd(geminiAssistState.source, geminiAssistState.count, geminiAssistState.level);
+      if (!md) { toast("対象単語が見つかりませんでした"); return; }
+      try { await navigator.clipboard.writeText(md); toast("📋 弱点リクエストをコピーしました！Gemini Pro に貼り付けてください"); }
+      catch (_) { prompt("下の内容をコピーして Gemini Pro に貼り付けてください:", md); }
+      window.open("https://gemini.google.com/app", "_blank", "noopener");
+    });
+    document.getElementById("gemPullInboxBtn")?.addEventListener("click", async () => {
+      if (!syncCfg.url || !syncCfg.key) { toast("先に「Wiki連携」タブでGAS設定を行ってください"); return; }
+      try {
+        const res = await fetch(`${syncCfg.url}?action=pull_ai_inbox&key=${encodeURIComponent(syncCfg.key)}`);
+        const data = await res.json();
+        if (!data || !data.ok) throw new Error((data && data.error) || "Drive取得エラー");
+        if (!data.found || !data.rawText) {
+          geminiAssistState.error = `Drive に systan_ai_inbox.json（または .txt / .md）が見つかりませんでした。`;
+          renderAiAssistantPanel();
+          return;
+        }
+        const imp = await importGeminiReviewJsonText(data.rawText, {
+          model: "gemini-pro-drive",
+          targetLabel: `Drive (${data.fileName || "inbox"})`,
+          mergeToExt: geminiAssistState.mergeToExt
+        });
+        geminiAssistState.selectedBatchIdx = 0;
+        geminiAssistState.error = "";
+        toast(`☁️ Drive(${data.fileName})から取込完了！（${imp.batch.items.length}語）${imp.mergeSummary}`);
+        renderAiAssistantPanel();
+      } catch (err) {
+        geminiAssistState.error = err.message || "Drive(inbox)取込に失敗しました";
+        renderAiAssistantPanel();
+      }
+    });
+    document.getElementById("gemImportClipBtn")?.addEventListener("click", async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (!txt || !txt.trim()) { toast("クリップボードが空です"); return; }
+        const imp = await importGeminiReviewJsonText(txt, {
+          model: "gemini-pro-clipboard",
+          targetLabel: "Gemini Pro (クリップボード)",
+          mergeToExt: geminiAssistState.mergeToExt
+        });
+        geminiAssistState.selectedBatchIdx = 0;
+        geminiAssistState.error = "";
+        toast(`📥 クリップボードから取込完了！（${imp.batch.items.length}語）${imp.mergeSummary}`);
+        renderAiAssistantPanel();
+      } catch (err) {
+        geminiAssistState.error = err.message || "クリップボード取込に失敗しました（下のJSON欄へ直接貼り付けも可能です）";
+        renderAiAssistantPanel();
+      }
     });
     document.getElementById("gemPullDriveBtn")?.addEventListener("click", async () => {
       if (!syncCfg.url || !syncCfg.key) { toast("先に「Wiki連携」タブでGAS設定を行ってください"); return; }
