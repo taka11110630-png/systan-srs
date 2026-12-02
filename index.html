@@ -414,27 +414,48 @@
     background: var(--pat-bg); color: var(--pat-fg); font-size: 13px; font-weight: 700;
   }
 
-  .step-hints-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin-top: 8px; }
-  .step-hint-btn {
-    font-size: 12px; font-weight: 700; padding: 6px 12px; min-height: 36px;
-    border-radius: 999px; background: var(--surface-2); border: 1px dashed var(--border); color: var(--ink-muted);
+  .step-hints-bar {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+    gap: 5px; margin: 10px auto 0; max-width: 520px;
   }
-  .step-hint-btn.unlocked { border-style: solid; border-color: var(--tri-fg); background: var(--tri-bg); color: var(--tri-fg); }
+  .step-hint-btn {
+    font-size: 11.5px; font-weight: 700; padding: 5px 6px; min-height: 32px;
+    border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--ink-muted); transition: border-color 0.15s, background 0.15s, color 0.15s;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .step-hint-btn:not(:disabled):not(.unlocked) {
+    border-color: var(--accent); color: var(--accent); background: var(--accent-soft);
+  }
+  .step-hint-btn:disabled:not(.unlocked) {
+    opacity: 0.45; cursor: default;
+  }
+  .step-hint-btn.unlocked {
+    border-color: var(--border); background: var(--surface); color: var(--ink-muted);
+  }
   .step-hint-list {
-    margin: 10px auto 0; max-width: 600px; display: flex; flex-direction: column; gap: 6px; text-align: left;
+    margin: 8px auto 0; max-width: 520px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    text-align: left; overflow: hidden;
   }
   .step-hint-item {
-    padding: 8px 12px; border-radius: 9px; background: var(--tri-bg);
-    border-left: 3px solid var(--tri-fg); font-size: 13px; color: var(--ink);
-    animation: hintFadeIn 0.2s ease-out;
+    display: flex; align-items: baseline; gap: 8px;
+    padding: 7px 11px; font-size: 12.5px; line-height: 1.45; color: var(--ink);
+    animation: hintFadeIn 0.18s ease-out;
+  }
+  .step-hint-item + .step-hint-item { border-top: 1px solid var(--border); }
+  .step-hint-item.latest { border-left: 3px solid var(--accent); padding-left: 9px; background: var(--surface); }
+  .step-hint-tag {
+    flex-shrink: 0; font-size: 10.5px; font-weight: 800; color: var(--accent);
+    background: var(--accent-soft); padding: 1px 6px; border-radius: 5px;
   }
   @keyframes hintFadeIn {
-    from { opacity: 0; transform: translateY(-3px); }
+    from { opacity: 0; transform: translateY(-2px); }
     to { opacity: 1; transform: translateY(0); }
   }
   .auto-hint-status {
-    margin-top: 6px; font-size: 11.5px; color: var(--ink-muted);
-    display: flex; align-items: center; justify-content: center; gap: 6px;
+    margin-top: 4px; font-size: 11px; color: var(--ink-muted);
+    display: flex; align-items: center; justify-content: center; gap: 4px;
   }
   .auto-hint-ctrl {
     display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted);
@@ -442,6 +463,11 @@
   .auto-hint-ctrl select {
     padding: 3px 8px; border-radius: 7px; border: 1px solid var(--border);
     background: var(--surface); color: var(--ink); font-size: 12px;
+  }
+  @media (max-width: 640px) {
+    .flashcard { padding: 14px 14px; border-radius: 14px; }
+    .word-stage { padding: 12px 4px 10px; }
+    .headword { font-size: clamp(28px, 7vw, 38px); margin: 2px 0 4px; }
   }
 
   .mcq-stem-box {
@@ -2424,8 +2450,7 @@ const EMBEDDED_BUNDLE = null;
         <div class="row" style="justify-content:center; gap:8px;">
           ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
           <button id="audioWordBtn" class="ghost" style="font-size:13px;">🔊 発音</button>
-        </div>
-        ${!focus && hasPat ? `<div class="muted" style="font-size:12px; margin-top:6px;">💡 意味といっしょに<strong>「単語の型」</strong>も思い出してみよう</div>` : ""}`;
+        </div>`;
     }
 
     const studyMode = qItem.cardMode === "free_recall" ? "free_recall" : qItem.cardMode === "cloze" ? "fill_in_blank" : "fill_in_blank";
@@ -3575,7 +3600,7 @@ const EMBEDDED_BUNDLE = null;
     };
     const doGrade = (g) => {
       if (!pqRevealed) return;
-      state.patCards[p.key] = previewNext(c, g, pqTimerOn ? pqLatMs : 1500).next;
+      state.patCards[p.key] = previewNext(c, g, pqTimerOn ? pqLatMs : 1500, { mode: "fill_in_blank", hintsUsed: pqHintStep }).next;
       if (g === "x") {
         pqDeck.splice(Math.min(pqDeck.length, pqIdx + 6), 0, entry);
         toast(`❌「${p.en}」を5枚後に再テストします`);
@@ -4073,65 +4098,87 @@ const EMBEDDED_BUNDLE = null;
     return s;
   }
 
+  function inferWordImageHint(w, hk, sgs, fmt) {
+    const m = String(w.m || "");
+    const negRx = /(防ぐ|妨げる|奪う|拒む|断る|失敗|悪|減|疑う|非難|避ける|欠点|危険|苦し|傷|壊|失う|否定|禁止|制限|対立|無視|遅れ|不足|誤|罰)/;
+    const posRx = /(助ける|守る|増|改善|成功|利益|認める|奨励|達成|解決|支援|提供|与|信頼|賛成|向上|回復|保護|促進|貢献|満足|喜)/;
+    if (negRx.test(m)) return "マイナスな意味";
+    if (posRx.test(m)) return "プラスな意味";
+    if (hk && hk.co) {
+      const coMasked = maskSpoilerInHint(hk.co, w, fmt).replace(/^[A-Z0-9_]+:\s*/i, "");
+      if (coMasked) return coMasked.length > 26 ? coMasked.slice(0, 26) + "…" : coMasked;
+    }
+    if (sgs && sgs.length) return `「${sgs[0].title}」系`;
+    return "";
+  }
+
   function buildThreeStepHints(w, fmt) {
     const hk = getMergedHooks(w.id);
     const sgs = (w.sg || []).map(gid => synGroupMap.get(gid)).filter(Boolean);
     const enPh = (w.ph || "").split("（")[0].trim();
     const isEn2Ja = fmt === "en2ja" || fmt === "en2jp";
 
-    // Step 1: 品詞・例文の文脈
-    let h1 = "";
-    if (isEn2Ja) {
-      if (enPh) h1 = `品詞: ${w.pos} ｜ 例文: ${enPh}`;
-      else if (w.rel) h1 = `品詞: ${w.pos} ｜ 関連語: ${w.rel.split("/").slice(0, 2).join(" / ")}`;
-      else if (sgs.length) h1 = `品詞: ${w.pos} ｜ 意味グループ「${sgs[0].title}」`;
-      else h1 = `品詞: ${w.pos} ｜ Stage ${w.s} #${w.n}`;
+    // 1. 品詞・イメージ
+    const imgHint = inferWordImageHint(w, hk, sgs, fmt);
+    const h1 = imgHint ? `${w.pos || "語"} / ${imgHint}` : `${w.pos || "語"}（Stage ${w.s} #${w.n}）`;
+
+    // 2. 語源・パーツ分解
+    let h2 = "";
+    if (hk.mp && hk.mp.length) {
+      h2 = hk.mp.map(m => `${isEn2Ja ? m.part : m.part[0] + "…"}［${m.gloss}］`).join(" ＋ ");
+    } else if (hk.et) {
+      const etShort = maskSpoilerInHint(hk.et, w, fmt).replace(/^[A-Z0-9_]+:\s*/i, "").split(/[。→]/)[0].trim();
+      h2 = etShort.length > 42 ? etShort.slice(0, 42) + "…" : etShort;
+    } else if (hk.kn) {
+      const knShort = maskSpoilerInHint(hk.kn, w, fmt).replace(/^[A-Z0-9_]+:\s*/i, "");
+      h2 = knShort.length > 36 ? knShort.slice(0, 36) + "…" : knShort;
     } else {
-      if (enPh) h1 = `品詞: ${w.pos} ｜ 文脈: ${maskSpoilerInHint(enPh, w, fmt)}`;
-      else if (sgs.length) h1 = `品詞: ${w.pos} ｜ 意味グループ「${sgs[0].title}」（${w.w.length}文字）`;
-      else h1 = `品詞: ${w.pos} ｜ Stage ${w.s} #${w.n}（${w.w.length}文字）`;
+      h2 = `語源データなし（全${w.w.length}文字）`;
     }
 
-    // Step 2: 語源・語呂
-    const h2Parts = [];
-    if (hk.mp && hk.mp.length) {
-      h2Parts.push(hk.mp.map(m => `${isEn2Ja ? m.part : m.part[0] + ".."}（${m.gloss}）`).join(" ＋ "));
+    // 3. 短い例文・コロケーション
+    let h3 = "";
+    if (enPh) {
+      h3 = isEn2Ja ? enPh : maskSpoilerInHint(enPh, w, fmt);
+    } else if (w.pt && w.pt.length) {
+      const ptShort = String(w.pt[0]).split("＝")[0].trim();
+      h3 = isEn2Ja ? ptShort : maskSpoilerInHint(ptShort, w, fmt);
+    } else if (sgs.length && sgs[0].summary) {
+      h3 = maskSpoilerInHint(sgs[0].summary, w, fmt);
+    } else {
+      h3 = isEn2Ja ? `Stage ${w.s} #${w.n}` : `${w.w[0] || ""}${"_".repeat(Math.max(2, w.w.length - 1))}`;
     }
-    if (hk.et) h2Parts.push(maskSpoilerInHint(hk.et, w, fmt));
-    const mnMasked = maskSpoilerInHint(hk.mn, w, fmt);
-    if (mnMasked) h2Parts.push(`💡 ${mnMasked}`);
-    const knMasked = maskSpoilerInHint(hk.kn, w, fmt);
-    if (!h2Parts.length && knMasked) h2Parts.push(knMasked);
-    let h2 = h2Parts.filter(Boolean).join(" ｜ ");
-    if (!h2) {
-      if (sgs.length) {
-        const it = (sgs[0].items || []).find(x => x.id === w.id);
-        h2 = it && it.nuance ? `ニュアンス: ${maskSpoilerInHint(it.nuance, w, fmt)}` : `グループ要点: ${sgs[0].summary}`;
-      } else if (w.rel) {
-        h2 = `関連表現: ${maskSpoilerInHint(w.rel, w, fmt)}`;
-      } else {
-        h2 = `Stage ${w.s} #${w.n}（語数: ${w.w.length}文字）`;
+
+    // 4. 類義語・対義語
+    const synList = [];
+    for (const g of sgs) {
+      for (const it of (g.items || [])) {
+        if (it.id !== w.id && it.word && !synList.includes(it.word)) synList.push(it.word);
       }
     }
-
-    // Step 3: 頭文字・意味の一部
-    let h3 = "";
-    if (isEn2Ja) {
+    if (hk.cf && hk.cf.length) {
+      for (const cf of hk.cf) {
+        if (cf && !synList.includes(cf)) synList.push(cf);
+      }
+    }
+    let h4 = "";
+    if (synList.length) {
+      h4 = `類義語: ${synList.slice(0, 3).join(", ")}`;
+    } else if (w.rel) {
+      const relMasked = maskSpoilerInHint(w.rel, w, fmt);
+      h4 = relMasked.length > 38 ? relMasked.slice(0, 38) + "…" : relMasked;
+    } else if (isEn2Ja) {
       const mClean = (w.m || "").replace(/^[①②③④⑤\s]+/, "").trim();
-      const head = mClean.slice(0, Math.min(2, mClean.length));
-      const skels = extractVerbSkeletons(w);
-      h3 = `意味の先頭: 「${head}…」${skels.length ? ` ｜ 型: ${skels[0]}` : ""}`;
+      h4 = `意味の先頭: 「${mClean.slice(0, Math.min(2, mClean.length))}…」`;
     } else {
-      const skels = extractVerbSkeletons(w);
-      const wordMask = (w.w[0] || "") + "_".repeat(Math.max(2, w.w.length - 1));
-      const patMask = skels.length ? ` ｜ 型骨格: ${makePatternHint(skels[0])}` : "";
-      h3 = `頭文字: ${wordMask}（全${w.w.length}文字）${patMask}`;
+      h4 = `頭文字: ${w.w[0] || ""}${"_".repeat(Math.max(2, w.w.length - 1))}（全${w.w.length}文字）`;
     }
 
     return [
-      { step: 1, title: "📖 品詞・文脈", text: h1 },
-      { step: 2, title: "🌱 語源・語呂", text: h2 },
-      { step: 3, title: "🔤 頭文字・意味の一部", text: h3 }
+      { step: 1, shortTitle: "品詞", title: "品詞・イメージ", text: h1 },
+      { step: 2, shortTitle: "語源", title: "語源・パーツ分解", text: h2 },
+      { step: 3, shortTitle: "例文", title: "例文・コロケーション", text: h3 },
+      { step: 4, shortTitle: "類義", title: "類義語・対義語", text: h4 }
     ];
   }
 
@@ -4145,19 +4192,21 @@ const EMBEDDED_BUNDLE = null;
     let h1 = "";
     if (enPh) {
       const phText = isJa2En && w ? maskSpoilerInHint(enPh, w, "ja2en") : enPh;
-      h1 = `例文: ${phText}${p.note ? ` ｜ ${p.note}` : ""}`;
+      h1 = `${phText}${p.note ? ` ｜ ${p.note}` : ""}`;
     } else if (p.note) {
-      h1 = `注記: ${p.note}`;
+      h1 = p.note;
     } else {
       h1 = `Stage ${p.s} #${p.n}（動詞の型）`;
     }
 
-    // Step 2: 語源・語呂・注意
+    // Step 2: 語源・注意
     const h2Parts = [];
     if (p.trap) h2Parts.push(p.trap);
-    if (w) {
-      if (hk.et) h2Parts.push(maskSpoilerInHint(hk.et, w, fmt));
-      if (hk.mn) h2Parts.push(`💡 ${maskSpoilerInHint(hk.mn, w, fmt)}`);
+    if (w && hk.mp && hk.mp.length) {
+      h2Parts.push(hk.mp.map(m => `${isJa2En ? m.part[0] + "…" : m.part}［${m.gloss}］`).join(" ＋ "));
+    } else if (w && hk.et) {
+      const etShort = maskSpoilerInHint(hk.et, w, fmt).split(/[。→]/)[0].trim();
+      if (etShort) h2Parts.push(etShort);
     }
     const h2 = h2Parts.filter(Boolean).join(" ｜ ") || `対象語: ${isJa2En ? `${p.w[0] || ""}___` : p.w}`;
 
@@ -4171,9 +4220,9 @@ const EMBEDDED_BUNDLE = null;
     }
 
     return [
-      { step: 1, title: "📖 文脈・注記", text: h1 },
-      { step: 2, title: "🌱 語源・注意", text: h2 },
-      { step: 3, title: "🔤 頭文字・意味の一部", text: h3 }
+      { step: 1, shortTitle: "文脈", title: "文脈・注記", text: h1 },
+      { step: 2, shortTitle: "語源", title: "語源・注意", text: h2 },
+      { step: 3, shortTitle: "頭文字", title: "頭文字・意味", text: h3 }
     ];
   }
 
@@ -4226,6 +4275,7 @@ const EMBEDDED_BUNDLE = null;
   function createProgressiveHintController({ hostId, hints, getStep, setStep, isBlocked, onStepChange }) {
     let timerId = null;
     let stepStartTs = performance.now();
+    const maxStep = hints.length;
 
     const stop = () => {
       if (timerId) {
@@ -4241,7 +4291,7 @@ const EMBEDDED_BUNDLE = null;
       if (!host) return;
       const step = getStep();
       const cfg = getAutoHintCfg();
-      const remainSec = cfg.enabled && step < 3
+      const remainSec = cfg.enabled && step < maxStep
         ? Math.max(1, Math.ceil((cfg.intervalSec * 1000 - (performance.now() - stepStartTs)) / 1000))
         : 0;
       host.innerHTML = renderStepHintsSectionHtml(hints, step, {
@@ -4259,18 +4309,18 @@ const EMBEDDED_BUNDLE = null;
     };
 
     const advanceTo = (nextStep) => {
-      if (isBlocked() || nextStep > 3) return;
+      if (isBlocked() || nextStep > maxStep) return;
       setStep(nextStep);
       stepStartTs = performance.now();
       if (typeof onStepChange === "function") onStepChange(nextStep);
       render();
-      if (nextStep >= 3) stop();
+      if (nextStep >= maxStep) stop();
     };
 
     const advanceNext = () => {
       if (isBlocked()) return;
       const cur = getStep();
-      if (cur < 3) advanceTo(cur + 1);
+      if (cur < maxStep) advanceTo(cur + 1);
     };
 
     const start = () => {
@@ -4278,11 +4328,11 @@ const EMBEDDED_BUNDLE = null;
       stepStartTs = performance.now();
       render();
       const cfg = getAutoHintCfg();
-      if (!cfg.enabled || isBlocked() || getStep() >= 3) return;
+      if (!cfg.enabled || isBlocked() || getStep() >= maxStep) return;
       timerId = setInterval(() => {
         if (document.hidden || isBlocked()) return;
         const cur = getStep();
-        if (cur >= 3) { stop(); return; }
+        if (cur >= maxStep) { stop(); return; }
         const elapsed = performance.now() - stepStartTs;
         if (elapsed >= cfg.intervalSec * 1000) {
           advanceTo(cur + 1);
@@ -5113,23 +5163,25 @@ const EMBEDDED_BUNDLE = null;
 
   function renderStepHintsSectionHtml(hints, stepOverride = null, opts = {}) {
     const step = (stepOverride !== null && stepOverride !== undefined) ? stepOverride : loopState.hintStep;
+    const maxStep = hints.length;
     const nextHint = hints.find(h => h.step === step + 1);
-    const autoLine = (opts.autoEnabled && step < 3 && nextHint)
-      ? `<div class="auto-hint-status"><span>⏱ あと <strong class="auto-hint-remain">${opts.remainSec || getAutoHintCfg().intervalSec}</strong>秒でヒント${nextHint.step}を自動表示</span></div>`
+    const autoLine = (opts.autoEnabled && step < maxStep && nextHint)
+      ? `<div class="auto-hint-status"><span>⏱ <strong class="auto-hint-remain">${opts.remainSec || getAutoHintCfg().intervalSec}</strong>秒後にヒント${nextHint.step}</span></div>`
       : "";
     return `
       <div class="step-hints-bar">
         ${hints.map(h => {
           const unlocked = step >= h.step;
           const canClick = step === h.step - 1;
-          return `<button class="step-hint-btn ${unlocked ? "unlocked" : ""}" data-hstep="${h.step}" ${!canClick ? "disabled" : ""}>
-            💡 ヒント${h.step}: ${esc(h.title)}
+          const label = h.shortTitle || h.title;
+          return `<button class="step-hint-btn ${unlocked ? "unlocked" : ""}" data-hstep="${h.step}" title="${esc(h.title)}" ${!canClick ? "disabled" : ""}>
+            ${unlocked ? "✓" : h.step} ${esc(label)}
           </button>`;
         }).join("")}
       </div>
       ${autoLine}
       ${step > 0 ? `<div class="step-hint-list">
-        ${hints.filter(h => h.step <= step).map(h => `<div class="step-hint-item"><strong>${esc(h.title)}:</strong> ${esc(h.text)}</div>`).join("")}
+        ${hints.filter(h => h.step <= step).map(h => `<div class="step-hint-item ${h.step === step ? "latest" : ""}"><span class="step-hint-tag">${h.step} ${esc(h.title)}</span><span>${esc(h.text)}</span></div>`).join("")}
       </div>` : ""}`;
   }
 
@@ -5319,7 +5371,7 @@ const EMBEDDED_BUNDLE = null;
 
       const effectiveGrade = (rawGrade === "ok" && (isSlow || loopState.hintUsed)) ? "tri" : rawGrade;
       const loopStudyMode = loopState.round === 4 ? "multiple_choice" : loopState.round === 3 ? "free_recall" : "fill_in_blank";
-      state.cards[w.id] = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, { mode: loopStudyMode }).next;
+      state.cards[w.id] = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, { mode: loopStudyMode, hintsUsed: loopState.hintStep }).next;
 
       const t = todayStr(0);
       if (!state.daily[t]) state.daily[t] = { done:0, ok:0, tri:0, x:0 };
@@ -5508,7 +5560,7 @@ const EMBEDDED_BUNDLE = null;
       }
 
       const effectiveGrade = !isCorrect ? "x" : (isSlow || loopState.hintUsed) ? "tri" : "ok";
-      const srsRes = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500);
+      const srsRes = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, { mode: "multiple_choice", hintsUsed: loopState.hintStep });
       state.cards[w.id] = srsRes.next;
 
       const t = todayStr(0);
@@ -6853,8 +6905,7 @@ const EMBEDDED_BUNDLE = null;
           const idx = Number(e.key) - 1;
           document.querySelector(`#mcqChoicesGrid .mcq-btn[data-cidx="${idx}"]`)?.click();
         } else if (e.key.toLowerCase() === "h") {
-          const nextH = Math.min(3, loopState.hintStep + 1);
-          document.querySelector(`#mcqHintsHost [data-hstep="${nextH}"]`)?.click();
+          activeAutoHintCtrl?.advanceNext();
         }
       } else {
         if (e.code === "Space" || e.key === "Enter") { e.preventDefault(); document.getElementById("mcqNextBtn")?.click(); }
@@ -6865,8 +6916,7 @@ const EMBEDDED_BUNDLE = null;
     if (!loopState.revealed) {
       if (e.code === "Space" || e.key === "Enter") { e.preventDefault(); document.getElementById("lfRevealBtn")?.click(); }
       else if (e.key.toLowerCase() === "h") {
-        const nextH = Math.min(3, loopState.hintStep + 1);
-        document.querySelector(`#lfHintsHost [data-hstep="${nextH}"]`)?.click();
+        activeAutoHintCtrl?.advanceNext();
       } else if (e.key.toLowerCase() === "a" && cur.fmt === "en2ja") {
         document.getElementById("lfSpkFront")?.click();
       }

@@ -409,16 +409,28 @@ def test_T2_11_three_step_hints_enforce_step_lock(env: TestEnv) -> None:
         h1 = s.page.locator("button[data-hstep='1']")
         h2 = s.page.locator("button[data-hstep='2']")
         h3 = s.page.locator("button[data-hstep='3']")
+        h4 = s.page.locator("button[data-hstep='4']")
         h1.wait_for(state="visible")
         assert not h1.is_disabled(), "Hint 1 should be clickable initially"
         assert h2.is_disabled(), "B14 violation: Hint 2 must be disabled before Hint 1 is unlocked"
         assert h3.is_disabled(), "B14 violation: Hint 3 must be disabled before Hint 2 is unlocked"
+        assert h4.is_disabled(), "Hint 4 must be disabled before Hint 3 is unlocked"
 
         h1.click()
         assert not s.page.locator("button[data-hstep='2']").is_disabled(), "Hint 2 should unlock after Hint 1"
         assert s.page.locator("button[data-hstep='3']").is_disabled(), "Hint 3 must stay disabled until Hint 2"
         s.page.locator("button[data-hstep='2']").click()
         assert not s.page.locator("button[data-hstep='3']").is_disabled(), "Hint 3 should unlock after Hint 2"
+        assert s.page.locator("button[data-hstep='4']").is_disabled(), "Hint 4 must stay disabled until Hint 3"
+        s.page.locator("button[data-hstep='3']").click()
+        assert not s.page.locator("button[data-hstep='4']").is_disabled(), "Hint 4 should unlock after Hint 3"
+        s.page.locator("button[data-hstep='4']").click()
+
+        tags = [el.inner_text() for el in s.page.locator("#lfHintsHost .step-hint-tag").all()]
+        assert len(tags) == 4, f"Expected 4 hint items, got {tags}"
+        assert "品詞" in tags[0] and "語源" in tags[1] and "例文" in tags[2] and "類義" in tags[3], (
+            f"Unexpected 4-step hint order: {tags}"
+        )
         s.assert_no_errors()
 
 
