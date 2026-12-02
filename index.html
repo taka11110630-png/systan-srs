@@ -426,6 +426,22 @@
   .step-hint-item {
     padding: 8px 12px; border-radius: 9px; background: var(--tri-bg);
     border-left: 3px solid var(--tri-fg); font-size: 13px; color: var(--ink);
+    animation: hintFadeIn 0.2s ease-out;
+  }
+  @keyframes hintFadeIn {
+    from { opacity: 0; transform: translateY(-3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .auto-hint-status {
+    margin-top: 6px; font-size: 11.5px; color: var(--ink-muted);
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .auto-hint-ctrl {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted);
+  }
+  .auto-hint-ctrl select {
+    padding: 3px 8px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--ink); font-size: 12px;
   }
 
   .mcq-stem-box {
@@ -765,7 +781,7 @@
     <div id="studyCardArea"></div>
 
     <div class="row space-between muted" style="font-size:12px; padding:0 4px;">
-      <div>PC操作: <span class="kbd">Space</span> 答え / <span class="kbd">1</span> ❌ / <span class="kbd">2</span> 🔺 / <span class="kbd">3</span> レ / <span class="kbd">A</span> 発音 / <span class="kbd">E</span> 例文ヒント</div>
+      <div>PC操作: <span class="kbd">Space</span> 答え / <span class="kbd">1</span> ❌ / <span class="kbd">2</span> 🔺 / <span class="kbd">3</span> レ / <span class="kbd">A</span> 発音 / <span class="kbd">H</span>・<span class="kbd">E</span> 段階ヒント</div>
       <div id="queueMeta"></div>
     </div>
   </section>
@@ -1669,6 +1685,13 @@ const EMBEDDED_BUNDLE = null;
     if (!s.userHooks || typeof s.userHooks !== "object" || Array.isArray(s.userHooks)) s.userHooks = {};
     if (!s.latLog || typeof s.latLog !== "object" || Array.isArray(s.latLog)) s.latLog = {};
     if (!s.errTags || typeof s.errTags !== "object" || Array.isArray(s.errTags)) s.errTags = {};
+    if (!s.autoHint || typeof s.autoHint !== "object" || Array.isArray(s.autoHint)) {
+      s.autoHint = { enabled: true, intervalSec: 3 };
+    } else {
+      s.autoHint.enabled = typeof s.autoHint.enabled === "boolean" ? s.autoHint.enabled : true;
+      const iv = Number(s.autoHint.intervalSec);
+      s.autoHint.intervalSec = (iv >= 1 && iv <= 30) ? iv : 3;
+    }
     const defTh = DEFAULT_LAT_THRESHOLDS;
     if (!s.latThresholds || typeof s.latThresholds !== "object") {
       s.latThresholds = JSON.parse(JSON.stringify(defTh));
@@ -2210,8 +2233,8 @@ const EMBEDDED_BUNDLE = null;
   }
 
   // --- Flashcard Renderer ---
-  let cardRevealed = false, hintUsed = false, cardStartTs = 0, cardLatencyMs = 0, latencyRaf = null;
-  function stopLatency() { if (latencyRaf) cancelAnimationFrame(latencyRaf); latencyRaf = null; }
+  let cardRevealed = false, hintUsed = false, studyHintStep = 0, cardStartTs = 0, cardLatencyMs = 0, latencyRaf = null;
+  function stopLatency() { if (latencyRaf) cancelAnimationFrame(latencyRaf); latencyRaf = null; stopActiveAutoHint(); }
   function startLatency() {
     stopLatency(); cardStartTs = performance.now(); cardLatencyMs = 0;
     if (!timerEnabled) return;
@@ -2347,9 +2370,12 @@ const EMBEDDED_BUNDLE = null;
         <p class="muted" style="margin:0; max-width:440px; font-size:13px;">
           「スタート」を押すまで単語もタイマーも動きません。<br>準備ができたら自分のペースで始めてください。
         </p>
-        <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
-          <input type="checkbox" id="timerToggleChk" ${timerEnabled ? "checked" : ""} /> 2秒レスポンス計測を表示する（OFFで時間計測なし）
-        </label>
+        <div class="row" style="justify-content:center; gap:14px; flex-wrap:wrap;">
+          <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="timerToggleChk" ${timerEnabled ? "checked" : ""} /> 2秒レスポンス計測を表示する（OFFで時間計測なし）
+          </label>
+          ${renderAutoHintControlHtml("studyAutoHint")}
+        </div>
         <div class="row" style="justify-content:center; margin-top:6px; gap:10px;">
           <button id="startSessionBtn" class="primary" style="min-width:210px; padding:13px 26px; font-size:16px;">▶ ${sessionIndex > 0 ? "続きから再開" : "スタート"}</button>
           ${!focus ? `<button id="startStudyQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
@@ -2357,6 +2383,7 @@ const EMBEDDED_BUNDLE = null;
         </div>
       </div>`;
       document.getElementById("timerToggleChk")?.addEventListener("change", e => { timerEnabled = e.target.checked; });
+      bindAutoHintControl(area);
       document.getElementById("startSessionBtn")?.addEventListener("click", () => { sessionStarted = true; renderStudy(); });
       document.getElementById("startStudyQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("study", true));
       document.getElementById("goSynBeforeStart")?.addEventListener("click", () => switchTab("synonyms"));
@@ -2369,7 +2396,9 @@ const EMBEDDED_BUNDLE = null;
     const hk = w.hk || null;
     const hasPat = w.pt && w.pt.length > 0;
     const sgs = (w.sg || []).map(gid => synGroupMap.get(gid)).filter(Boolean);
-    cardRevealed = false; hintUsed = false;
+    cardRevealed = false; hintUsed = false; studyHintStep = 0;
+    const studyHintFmt = qItem.cardMode === "en2jp" ? "en2ja" : "ja2en";
+    const studyHints = buildThreeStepHints(w, studyHintFmt);
 
     const mkBadge = w.mk==="x" ? `<span class="badge x">教材: ❌</span>`
       : w.mk==="tri" ? `<span class="badge tri">教材: 🔺</span>`
@@ -2443,11 +2472,10 @@ const EMBEDDED_BUNDLE = null;
 
       <div class="word-stage">
         ${frontHtml}
-        <div id="hintArea" style="display:none;" class="hint-box"></div>
+        <div id="studyHintsHost"></div>
       </div>
 
       <div id="preFlipActions" class="row" style="justify-content:center; gap:10px;">
-        ${qItem.cardMode === "en2jp" && w.ph ? `<button id="hintBtn">💡 例文ヒント</button>` : ""}
         <button id="revealBtn" class="primary" style="min-width:190px; padding:12px 24px;">答えを見る</button>
       </div>
 
@@ -2476,7 +2504,6 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("audioWordBtn")?.addEventListener("click", () => speak(w.w));
     document.getElementById("audioAnsBtn")?.addEventListener("click", () => speak(w.w));
     document.getElementById("audioPhraseBtn")?.addEventListener("click", () => speak(w.ph.split("（")[0]));
-    document.getElementById("hintBtn")?.addEventListener("click", showHint);
     document.getElementById("revealBtn")?.addEventListener("click", revealCard);
     document.getElementById("gradeX")?.addEventListener("click", () => submitGrade("x"));
     document.getElementById("gradeTri")?.addEventListener("click", () => submitGrade("tri"));
@@ -2494,14 +2521,19 @@ const EMBEDDED_BUNDLE = null;
     });
     if (document.getElementById("autoAudioChk").checked && qItem.cardMode === "en2jp") speak(w.w);
     startLatency();
+    activeAutoHintCtrl = createProgressiveHintController({
+      hostId: "studyHintsHost",
+      hints: studyHints,
+      getStep: () => studyHintStep,
+      setStep: s => { studyHintStep = s; hintUsed = s > 0; },
+      isBlocked: () => cardRevealed || !sessionStarted
+    });
+    activeAutoHintCtrl.start();
   }
 
   function showHint() {
     if (cardRevealed || !sessionStarted) return;
-    const w = wordsMap.get(sessionQueue[sessionIndex].id);
-    const enOnly = (w.ph || "").split("（")[0].trim();
-    const a = document.getElementById("hintArea");
-    if (a && enOnly) { hintUsed = true; a.style.display = "block"; a.innerHTML = `<strong>例文ヒント：</strong> ${esc(enOnly)}`; document.getElementById("hintBtn")?.setAttribute("disabled", "true"); }
+    activeAutoHintCtrl?.advanceNext();
   }
   function revealCard() {
     if (cardRevealed || !sessionStarted) return;
@@ -2511,16 +2543,16 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("preFlipActions").style.display = "none";
     document.getElementById("answerArea").style.display = "flex";
     if (!timerEnabled && !hintUsed) return;
-    const rec = recommendFsrsRating(true, cardLatencyMs / 1000, 15, hintUsed ? 1 : 0);
+    const rec = recommendFsrsRating(true, cardLatencyMs / 1000, 15, studyHintStep);
     if (rec === "tri") {
       document.getElementById("gradeTri")?.classList.add("recommended");
-      const r = document.getElementById("recTri"); if (r) { r.style.display = "inline"; r.textContent = hintUsed ? "ヒント使用・推奨" : `${(cardLatencyMs/1000).toFixed(1)}秒・推奨`; }
+      const r = document.getElementById("recTri"); if (r) { r.style.display = "inline"; r.textContent = hintUsed ? `ヒント${studyHintStep}使用・推奨` : `${(cardLatencyMs/1000).toFixed(1)}秒・推奨`; }
     } else if (rec === "easy") {
       document.getElementById("gradeEasy")?.classList.add("recommended");
       const r = document.getElementById("recEasy"); if (r) { r.style.display = "inline"; r.textContent = `${(cardLatencyMs/1000).toFixed(1)}秒・即答！`; }
     } else {
       document.getElementById("gradeOk")?.classList.add("recommended");
-      const r = document.getElementById("recOk"); if (r) { r.style.display = "inline"; r.textContent = `${(cardLatencyMs/1000).toFixed(1)}秒・推奨`; }
+      const r = document.getElementById("recOk"); if (r) { r.style.display = "inline"; r.textContent = hintUsed ? `ヒント${studyHintStep}使用・推奨` : `${(cardLatencyMs/1000).toFixed(1)}秒・推奨`; }
     }
   }
   function submitGrade(grade) {
@@ -2531,7 +2563,7 @@ const EMBEDDED_BUNDLE = null;
     undoStack.push({ id:w.id, prevCard:JSON.parse(JSON.stringify(c)), prevIndex:sessionIndex, grade, queueLen:sessionQueue.length });
     if (undoStack.length > 20) undoStack.shift();
     const studyMode = qItem.cardMode === "free_recall" ? "free_recall" : "fill_in_blank";
-    state.cards[w.id] = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, { mode: studyMode, hintsUsed: hintUsed ? 1 : 0, targetTimeSec: 15 }).next;
+    state.cards[w.id] = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, { mode: studyMode, hintsUsed: studyHintStep, targetTimeSec: 15 }).next;
     const t = todayStr(0);
     if (!state.daily[t]) state.daily[t] = { done:0, ok:0, tri:0, x:0 };
     const dailyKey = grade === "easy" ? "ok" : grade;
@@ -2587,7 +2619,7 @@ const EMBEDDED_BUNDLE = null;
     else if (e.key === "2" && cardRevealed) submitGrade("tri");
     else if (e.key === "3" && cardRevealed) submitGrade("ok");
     else if (e.key.toLowerCase() === "a" && sessionQueue[sessionIndex]) speak(wordsMap.get(sessionQueue[sessionIndex].id).w);
-    else if (e.key.toLowerCase() === "e" && !cardRevealed && sessionQueue[sessionIndex]) showHint();
+    else if ((e.key.toLowerCase() === "e" || e.key.toLowerCase() === "h") && !cardRevealed && sessionQueue[sessionIndex]) showHint();
     else if (e.key.toLowerCase() === "z") document.getElementById("undoBtn").click();
   });
 
@@ -3264,7 +3296,7 @@ const EMBEDDED_BUNDLE = null;
 
   // --- TAB: Pattern <-> Japanese Bidirectional SRS Trainer (型 → 日本語 / 日本語 → 型) ---
   let patPairs = [], pqDir = "en2ja", pqFilter = "core", pqDeck = [], pqIdx = 0;
-  let pqStarted = false, pqRevealed = false, pqHintUsed = false, pqTimerOn = true, pqStartTs = 0, pqLatMs = 0, pqRaf = null;
+  let pqStarted = false, pqRevealed = false, pqHintUsed = false, pqHintStep = 0, pqTimerOn = true, pqStartTs = 0, pqLatMs = 0, pqRaf = null;
 
   function parsePatternPair(rawPat) {
     const pat = fmtPat(rawPat).trim();
@@ -3342,7 +3374,7 @@ const EMBEDDED_BUNDLE = null;
     return state.patCards[key];
   }
 
-  function stopPqTimer() { if (pqRaf) cancelAnimationFrame(pqRaf); pqRaf = null; }
+  function stopPqTimer() { if (pqRaf) cancelAnimationFrame(pqRaf); pqRaf = null; stopActiveAutoHint(); }
   function startPqTimer() {
     stopPqTimer(); pqStartTs = performance.now(); pqLatMs = 0;
     if (!pqTimerOn) return;
@@ -3420,15 +3452,19 @@ const EMBEDDED_BUNDLE = null;
           ${pqDir === "ja2en" ? "日本語の意味を見て、英語の型（例：mention A to B）をパッと出す練習です。" : pqDir === "en2ja" ? "英語の型（例：mention A to B）を見て、日本語の意味をパッと出す練習です。" : "型→日本語 と 日本語→型 をランダムに往復練習します。"}<br>
           スタートを押すまで始まりません。
         </p>
-        <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
-          <input type="checkbox" id="pqTimerChk" ${pqTimerOn ? "checked" : ""} /> 2秒レスポンス計測を表示する
-        </label>
+        <div class="row" style="justify-content:center; gap:14px; flex-wrap:wrap;">
+          <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="pqTimerChk" ${pqTimerOn ? "checked" : ""} /> 2秒レスポンス計測を表示する
+          </label>
+          ${renderAutoHintControlHtml("pqAutoHint")}
+        </div>
         <div class="row" style="justify-content:center; gap:10px; margin-top:4px;">
           <button id="pqStartBtn" class="primary" style="min-width:210px; padding:13px 26px; font-size:16px;">▶ ${pqIdx > 0 ? "続きから再開" : "スタート"}</button>
           ${!focus ? `<button id="pqStartQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
         </div>
       </div>`;
       document.getElementById("pqTimerChk").onchange = e => { pqTimerOn = e.target.checked; };
+      bindAutoHintControl(host);
       document.getElementById("pqStartBtn").onclick = () => { pqStarted = true; pqRevealed = false; renderPatternQuiz(); };
       document.getElementById("pqStartQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("pquiz", true));
       return;
@@ -3454,7 +3490,8 @@ const EMBEDDED_BUNDLE = null;
     const p = entry.item;
     const isJa2En = entry.dir === "ja2en";
     const c = getPatCard(p.key);
-    pqRevealed = false; pqHintUsed = false;
+    pqRevealed = false; pqHintUsed = false; pqHintStep = 0;
+    const pqHints = buildPatternThreeStepHints(p, isJa2En);
 
     const pX = previewNext(c, "x", 3000), pTri = previewNext(c, "tri", 3000), pOk = previewNext(c, "ok", 1400);
 
@@ -3477,17 +3514,16 @@ const EMBEDDED_BUNDLE = null;
         ${isJa2En ? `
           <div style="font-size:clamp(22px, 4vw, 30px); font-weight:800; line-height:1.4; margin:6px 0;">${esc(p.ja)}</div>
           <div class="muted" style="font-size:13px;">英語の型を思い出そう</div>
-          <div id="pqHintBox" style="display:none;" class="hint-box"></div>
         ` : `
           <div style="font-size:clamp(24px, 4.5vw, 34px); font-weight:800; letter-spacing:-0.01em; margin:6px 0;">${esc(p.en)}</div>
           <div class="row" style="justify-content:center; gap:8px;">
             <button id="pqSpkFront" class="ghost" style="font-size:13px;">🔊 発音</button>
           </div>
         `}
+        <div id="pqHintsHost"></div>
       </div>
 
       <div id="pqPreBtns" class="row" style="justify-content:center; gap:10px;">
-        ${isJa2En ? `<button id="pqHintBtn">💡 頭文字ヒント</button>` : ""}
         <button id="pqRevealBtn" class="primary" style="min-width:190px; padding:12px 24px;">答えを見る</button>
       </div>
 
@@ -3521,13 +3557,6 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("pqSpkFront")?.addEventListener("click", () => speak(p.en));
     document.getElementById("pqSpkAns").onclick = () => speak(p.en);
     document.getElementById("pqSpkPh")?.addEventListener("click", () => speak(p.ph.split("（")[0]));
-    document.getElementById("pqHintBtn")?.addEventListener("click", () => {
-      pqHintUsed = true;
-      const hb = document.getElementById("pqHintBox");
-      hb.style.display = "block";
-      hb.innerHTML = `<strong>頭文字ヒント：</strong> <span class="mono" style="font-weight:700;">${esc(makePatternHint(p.en))}</span>`;
-      document.getElementById("pqHintBtn").disabled = true;
-    });
     const doReveal = () => {
       if (pqRevealed) return;
       pqRevealed = true;
@@ -3538,7 +3567,7 @@ const EMBEDDED_BUNDLE = null;
       if (!pqTimerOn && !pqHintUsed) return;
       if (pqHintUsed || pqLatMs > 2000) {
         document.getElementById("pqGTri").classList.add("recommended");
-        const r = document.getElementById("pqRecTri"); r.style.display = "inline"; r.textContent = pqHintUsed ? "ヒント使用・推奨" : `${(pqLatMs/1000).toFixed(1)}秒・推奨`;
+        const r = document.getElementById("pqRecTri"); r.style.display = "inline"; r.textContent = pqHintUsed ? `ヒント${pqHintStep}使用・推奨` : `${(pqLatMs/1000).toFixed(1)}秒・推奨`;
       } else {
         document.getElementById("pqGOk").classList.add("recommended");
         const r = document.getElementById("pqRecOk"); r.style.display = "inline"; r.textContent = `${(pqLatMs/1000).toFixed(1)}秒・即答！`;
@@ -3558,6 +3587,14 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("pqGTri").onclick = () => doGrade("tri");
     document.getElementById("pqGOk").onclick = () => doGrade("ok");
     startPqTimer();
+    activeAutoHintCtrl = createProgressiveHintController({
+      hostId: "pqHintsHost",
+      hints: pqHints,
+      getStep: () => pqHintStep,
+      setStep: s => { pqHintStep = s; pqHintUsed = s > 0; },
+      isBlocked: () => pqRevealed || !pqStarted
+    });
+    activeAutoHintCtrl.start();
   }
 
   document.querySelectorAll("#pqDirBar .mode-pill").forEach(b => b.addEventListener("click", () => { pqDir = b.dataset.dir; buildPqDeck(pqFilter); }));
@@ -3576,7 +3613,7 @@ const EMBEDDED_BUNDLE = null;
     else if (e.key === "2" && pqRevealed) document.getElementById("pqGTri")?.click();
     else if (e.key === "3" && pqRevealed) document.getElementById("pqGOk")?.click();
     else if (e.key.toLowerCase() === "a") document.getElementById("pqSpkAns")?.click();
-    else if (e.key.toLowerCase() === "h" && !pqRevealed) document.getElementById("pqHintBtn")?.click();
+    else if (e.key.toLowerCase() === "h" && !pqRevealed) activeAutoHintCtrl?.advanceNext();
   });
 
   // =========================================================================
@@ -3819,6 +3856,7 @@ const EMBEDDED_BUNDLE = null;
   function stopLoopTimer() {
     if (loopState.rafId) cancelAnimationFrame(loopState.rafId);
     loopState.rafId = null;
+    stopActiveAutoHint();
   }
   function startLoopTimer(fmt) {
     stopLoopTimer();
@@ -4039,51 +4077,226 @@ const EMBEDDED_BUNDLE = null;
     const hk = getMergedHooks(w.id);
     const sgs = (w.sg || []).map(gid => synGroupMap.get(gid)).filter(Boolean);
     const enPh = (w.ph || "").split("（")[0].trim();
+    const isEn2Ja = fmt === "en2ja" || fmt === "en2jp";
 
-    let h1 = maskSpoilerInHint(hk.kn, w, fmt);
-    if (!h1) {
-      if (fmt === "en2ja" && w.rel) {
-        h1 = `関連表現・派生語: ${w.rel.split("/").slice(0, 2).join(" / ")}`;
-      } else if (sgs.length) {
-        h1 = `意味グループ「${sgs[0].title}」の仲間（品詞: ${w.pos}）`;
-      } else if (fmt === "en2ja" && enPh) {
-        h1 = `ミニフレーズ英語: ${enPh}`;
+    // Step 1: 品詞・例文の文脈
+    let h1 = "";
+    if (isEn2Ja) {
+      if (enPh) h1 = `品詞: ${w.pos} ｜ 例文: ${enPh}`;
+      else if (w.rel) h1 = `品詞: ${w.pos} ｜ 関連語: ${w.rel.split("/").slice(0, 2).join(" / ")}`;
+      else if (sgs.length) h1 = `品詞: ${w.pos} ｜ 意味グループ「${sgs[0].title}」`;
+      else h1 = `品詞: ${w.pos} ｜ Stage ${w.s} #${w.n}`;
+    } else {
+      if (enPh) h1 = `品詞: ${w.pos} ｜ 文脈: ${maskSpoilerInHint(enPh, w, fmt)}`;
+      else if (sgs.length) h1 = `品詞: ${w.pos} ｜ 意味グループ「${sgs[0].title}」（${w.w.length}文字）`;
+      else h1 = `品詞: ${w.pos} ｜ Stage ${w.s} #${w.n}（${w.w.length}文字）`;
+    }
+
+    // Step 2: 語源・語呂
+    const h2Parts = [];
+    if (hk.mp && hk.mp.length) {
+      h2Parts.push(hk.mp.map(m => `${isEn2Ja ? m.part : m.part[0] + ".."}（${m.gloss}）`).join(" ＋ "));
+    }
+    if (hk.et) h2Parts.push(maskSpoilerInHint(hk.et, w, fmt));
+    const mnMasked = maskSpoilerInHint(hk.mn, w, fmt);
+    if (mnMasked) h2Parts.push(`💡 ${mnMasked}`);
+    const knMasked = maskSpoilerInHint(hk.kn, w, fmt);
+    if (!h2Parts.length && knMasked) h2Parts.push(knMasked);
+    let h2 = h2Parts.filter(Boolean).join(" ｜ ");
+    if (!h2) {
+      if (sgs.length) {
+        const it = (sgs[0].items || []).find(x => x.id === w.id);
+        h2 = it && it.nuance ? `ニュアンス: ${maskSpoilerInHint(it.nuance, w, fmt)}` : `グループ要点: ${sgs[0].summary}`;
+      } else if (w.rel) {
+        h2 = `関連表現: ${maskSpoilerInHint(w.rel, w, fmt)}`;
       } else {
-        h1 = `品詞: ${w.pos} ｜ Stage ${w.s} #${w.n}（語数: ${w.w.length}文字）`;
+        h2 = `Stage ${w.s} #${w.n}（語数: ${w.w.length}文字）`;
       }
     }
 
-    let h2 = "";
-    if (hk.mp && hk.mp.length) {
-      h2 = hk.mp.map(m => `${fmt === "en2ja" ? m.part : m.part[0] + ".."}（${m.gloss}）`).join(" ＋ ");
-      if (hk.et) h2 += ` ｜ ${maskSpoilerInHint(hk.et, w, fmt)}`;
-    } else if (hk.et) {
-      h2 = maskSpoilerInHint(hk.et, w, fmt);
-    } else if (sgs.length) {
-      const it = (sgs[0].items || []).find(x => x.id === w.id);
-      h2 = it && it.nuance ? `コアニュアンス: ${maskSpoilerInHint(it.nuance, w, fmt)}` : `グループ要点: ${sgs[0].summary}`;
-    } else if (fmt === "en2ja" && enPh) {
-      h2 = `文脈ヒント: "${enPh}" の中で使われる語`;
-    } else {
-      h2 = `先頭2文字ヒント: "${w.w.slice(0, Math.min(2, w.w.length))}..."（全${w.w.length}文字）`;
-    }
-
+    // Step 3: 頭文字・意味の一部
     let h3 = "";
-    const mnMasked = maskSpoilerInHint(hk.mn, w, fmt);
-    if (fmt === "ja2en" || fmt === "mcq") {
+    if (isEn2Ja) {
+      const mClean = (w.m || "").replace(/^[①②③④⑤\s]+/, "").trim();
+      const head = mClean.slice(0, Math.min(2, mClean.length));
+      const skels = extractVerbSkeletons(w);
+      h3 = `意味の先頭: 「${head}…」${skels.length ? ` ｜ 型: ${skels[0]}` : ""}`;
+    } else {
       const skels = extractVerbSkeletons(w);
       const wordMask = (w.w[0] || "") + "_".repeat(Math.max(2, w.w.length - 1));
       const patMask = skels.length ? ` ｜ 型骨格: ${makePatternHint(skels[0])}` : "";
-      h3 = `頭文字: ${wordMask}${patMask}${mnMasked ? ` ｜ 💡 ${mnMasked}` : ""}`;
-    } else {
-      h3 = mnMasked ? `${mnMasked}${enPh ? `（例: ${enPh}）` : ""}` : (enPh ? `例文ヒント: ${enPh}` : `意味の先頭ヒント: 「${(w.m || "").slice(0, 3)}…」`);
+      h3 = `頭文字: ${wordMask}（全${w.w.length}文字）${patMask}`;
     }
 
     return [
-      { step: 1, title: "🔗 外来語・既知語", text: h1 },
-      { step: 2, title: "🌱 語源パーツ", text: h2 },
-      { step: 3, title: "🎭 イメージ語呂 / 頭文字", text: h3 }
+      { step: 1, title: "📖 品詞・文脈", text: h1 },
+      { step: 2, title: "🌱 語源・語呂", text: h2 },
+      { step: 3, title: "🔤 頭文字・意味の一部", text: h3 }
     ];
+  }
+
+  function buildPatternThreeStepHints(p, isJa2En) {
+    const w = wordsMap.get(p.wid);
+    const hk = w ? getMergedHooks(w.id) : {};
+    const enPh = (p.ph || "").split("（")[0].trim();
+    const fmt = isJa2En ? "ja2en" : "en2ja";
+
+    // Step 1: 文脈・注記
+    let h1 = "";
+    if (enPh) {
+      const phText = isJa2En && w ? maskSpoilerInHint(enPh, w, "ja2en") : enPh;
+      h1 = `例文: ${phText}${p.note ? ` ｜ ${p.note}` : ""}`;
+    } else if (p.note) {
+      h1 = `注記: ${p.note}`;
+    } else {
+      h1 = `Stage ${p.s} #${p.n}（動詞の型）`;
+    }
+
+    // Step 2: 語源・語呂・注意
+    const h2Parts = [];
+    if (p.trap) h2Parts.push(p.trap);
+    if (w) {
+      if (hk.et) h2Parts.push(maskSpoilerInHint(hk.et, w, fmt));
+      if (hk.mn) h2Parts.push(`💡 ${maskSpoilerInHint(hk.mn, w, fmt)}`);
+    }
+    const h2 = h2Parts.filter(Boolean).join(" ｜ ") || `対象語: ${isJa2En ? `${p.w[0] || ""}___` : p.w}`;
+
+    // Step 3: 頭文字・意味の一部
+    let h3 = "";
+    if (isJa2En) {
+      h3 = `頭文字: ${makePatternHint(p.en)}`;
+    } else {
+      const jaClean = (p.ja || "").trim();
+      h3 = `意味の先頭: 「${jaClean.slice(0, Math.min(3, jaClean.length))}…」`;
+    }
+
+    return [
+      { step: 1, title: "📖 文脈・注記", text: h1 },
+      { step: 2, title: "🌱 語源・注意", text: h2 },
+      { step: 3, title: "🔤 頭文字・意味の一部", text: h3 }
+    ];
+  }
+
+  function getAutoHintCfg() {
+    if (state && state.autoHint) return state.autoHint;
+    return { enabled: true, intervalSec: 3 };
+  }
+
+  function renderAutoHintControlHtml(idPrefix = "autoHint") {
+    const cfg = getAutoHintCfg();
+    const val = cfg.enabled ? String(cfg.intervalSec || 3) : "off";
+    return `<label class="auto-hint-ctrl">
+      <span>💡 自動ヒント:</span>
+      <select id="${idPrefix}IntervalSel" data-autohint-sel="1">
+        <option value="3" ${val === "3" ? "selected" : ""}>3秒ごと</option>
+        <option value="5" ${val === "5" ? "selected" : ""}>5秒ごと</option>
+        <option value="8" ${val === "8" ? "selected" : ""}>8秒ごと</option>
+        <option value="off" ${val === "off" ? "selected" : ""}>OFF（手動のみ）</option>
+      </select>
+    </label>`;
+  }
+
+  function bindAutoHintControl(rootEl = document) {
+    rootEl.querySelectorAll("[data-autohint-sel]").forEach(sel => {
+      sel.addEventListener("change", e => {
+        const v = e.target.value;
+        if (!state.autoHint) state.autoHint = { enabled: true, intervalSec: 3 };
+        if (v === "off") {
+          state.autoHint.enabled = false;
+        } else {
+          state.autoHint.enabled = true;
+          state.autoHint.intervalSec = Number(v) || 3;
+        }
+        document.querySelectorAll("[data-autohint-sel]").forEach(other => {
+          if (other !== e.target) other.value = v;
+        });
+        saveState();
+      });
+    });
+  }
+
+  let activeAutoHintCtrl = null;
+  function stopActiveAutoHint() {
+    if (activeAutoHintCtrl) {
+      activeAutoHintCtrl.stop();
+      activeAutoHintCtrl = null;
+    }
+  }
+
+  function createProgressiveHintController({ hostId, hints, getStep, setStep, isBlocked, onStepChange }) {
+    let timerId = null;
+    let stepStartTs = performance.now();
+
+    const stop = () => {
+      if (timerId) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+      const statusEl = document.querySelector(`#${hostId} .auto-hint-status`);
+      if (statusEl) statusEl.style.display = "none";
+    };
+
+    const render = () => {
+      const host = document.getElementById(hostId);
+      if (!host) return;
+      const step = getStep();
+      const cfg = getAutoHintCfg();
+      const remainSec = cfg.enabled && step < 3
+        ? Math.max(1, Math.ceil((cfg.intervalSec * 1000 - (performance.now() - stepStartTs)) / 1000))
+        : 0;
+      host.innerHTML = renderStepHintsSectionHtml(hints, step, {
+        autoEnabled: cfg.enabled && !isBlocked(),
+        remainSec
+      });
+      host.querySelectorAll("[data-hstep]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          if (isBlocked()) return;
+          const targetStep = Number(btn.dataset.hstep);
+          if (targetStep !== getStep() + 1) return;
+          advanceTo(targetStep);
+        });
+      });
+    };
+
+    const advanceTo = (nextStep) => {
+      if (isBlocked() || nextStep > 3) return;
+      setStep(nextStep);
+      stepStartTs = performance.now();
+      if (typeof onStepChange === "function") onStepChange(nextStep);
+      render();
+      if (nextStep >= 3) stop();
+    };
+
+    const advanceNext = () => {
+      if (isBlocked()) return;
+      const cur = getStep();
+      if (cur < 3) advanceTo(cur + 1);
+    };
+
+    const start = () => {
+      stop();
+      stepStartTs = performance.now();
+      render();
+      const cfg = getAutoHintCfg();
+      if (!cfg.enabled || isBlocked() || getStep() >= 3) return;
+      timerId = setInterval(() => {
+        if (document.hidden || isBlocked()) return;
+        const cur = getStep();
+        if (cur >= 3) { stop(); return; }
+        const elapsed = performance.now() - stepStartTs;
+        if (elapsed >= cfg.intervalSec * 1000) {
+          advanceTo(cur + 1);
+        } else {
+          const remainEl = document.querySelector(`#${hostId} .auto-hint-remain`);
+          if (remainEl) {
+            const rem = Math.max(1, Math.ceil((cfg.intervalSec * 1000 - elapsed) / 1000));
+            remainEl.textContent = String(rem);
+          }
+        }
+      }, 250);
+    };
+
+    return { start, stop, render, advanceNext };
   }
 
   function shuffleArr(arr) {
@@ -4747,9 +4960,12 @@ const EMBEDDED_BUNDLE = null;
           「スタート」を押すまで問題もタイマーも動きません。<br>
           基準秒：英→日 <strong>≤${(thEn.fast/1000).toFixed(1)}s即答</strong> / 日→英 <strong>≤${(thJa.fast/1000).toFixed(1)}s即答</strong> / 4択 <strong>≤${(thMcq.fast/1000).toFixed(1)}s即答</strong>
         </p>
-        <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
-          <input type="checkbox" id="loopTimerChk" ${loopState.timerOn ? "checked" : ""} /> 想起スピード計測バーを表示する
-        </label>
+        <div class="row" style="justify-content:center; gap:14px; flex-wrap:wrap;">
+          <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="loopTimerChk" ${loopState.timerOn ? "checked" : ""} /> 想起スピード計測バーを表示する
+          </label>
+          ${renderAutoHintControlHtml("loopAutoHint")}
+        </div>
         <div class="row" style="justify-content:center; margin-top:6px; gap:10px;">
           <button id="loopStartBtn" class="primary" style="min-width:220px; padding:13px 28px; font-size:16px;">▶ ${loopState.idx > 0 || loopState.round > 1 ? "続きから再開" : "スタート"}</button>
           ${!focus ? `<button id="loopStartQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
@@ -4757,6 +4973,7 @@ const EMBEDDED_BUNDLE = null;
         </div>
       </div>`;
       document.getElementById("loopTimerChk")?.addEventListener("change", e => { loopState.timerOn = e.target.checked; });
+      bindAutoHintControl(host);
       document.getElementById("loopStartBtn")?.addEventListener("click", () => { loopState.started = true; renderLoopTab(); });
       document.getElementById("loopStartQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("loop", true));
       document.getElementById("loopRestartBtn")?.addEventListener("click", () => buildLoopSession(loopState.customLabel ? loopState.setWords : null, loopState.customLabel));
@@ -4894,8 +5111,12 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("hwNextBtn")?.addEventListener("click", () => { flushDebouncedSave(); loopState.idx++; renderLoopTab(); });
   }
 
-  function renderStepHintsSectionHtml(hints) {
-    const step = loopState.hintStep;
+  function renderStepHintsSectionHtml(hints, stepOverride = null, opts = {}) {
+    const step = (stepOverride !== null && stepOverride !== undefined) ? stepOverride : loopState.hintStep;
+    const nextHint = hints.find(h => h.step === step + 1);
+    const autoLine = (opts.autoEnabled && step < 3 && nextHint)
+      ? `<div class="auto-hint-status"><span>⏱ あと <strong class="auto-hint-remain">${opts.remainSec || getAutoHintCfg().intervalSec}</strong>秒でヒント${nextHint.step}を自動表示</span></div>`
+      : "";
     return `
       <div class="step-hints-bar">
         ${hints.map(h => {
@@ -4906,6 +5127,7 @@ const EMBEDDED_BUNDLE = null;
           </button>`;
         }).join("")}
       </div>
+      ${autoLine}
       ${step > 0 ? `<div class="step-hint-list">
         ${hints.filter(h => h.step <= step).map(h => `<div class="step-hint-item"><strong>${esc(h.title)}:</strong> ${esc(h.text)}</div>`).join("")}
       </div>` : ""}`;
@@ -5020,21 +5242,14 @@ const EMBEDDED_BUNDLE = null;
 
     bindErrTagToggles(document.getElementById("lfAnsArea"));
 
-    const bindHintClicks = () => {
-      document.querySelectorAll("#lfHintsHost [data-hstep]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          if (loopState.revealed) return;
-          const targetStep = Number(btn.dataset.hstep);
-          // B14: Enforce strict sequential step unlocking (1 -> 2 -> 3)
-          if (targetStep !== loopState.hintStep + 1) return;
-          loopState.hintStep = targetStep;
-          loopState.hintUsed = true;
-          document.getElementById("lfHintsHost").innerHTML = renderStepHintsSectionHtml(hints);
-          bindHintClicks();
-        });
-      });
-    };
-    bindHintClicks();
+    activeAutoHintCtrl = createProgressiveHintController({
+      hostId: "lfHintsHost",
+      hints,
+      getStep: () => loopState.hintStep,
+      setStep: s => { loopState.hintStep = s; loopState.hintUsed = s > 0; },
+      isBlocked: () => loopState.revealed || !loopState.started
+    });
+    activeAutoHintCtrl.start();
 
     const doReveal = () => {
       if (loopState.revealed) return;
@@ -5254,21 +5469,14 @@ const EMBEDDED_BUNDLE = null;
       });
     };
 
-    const bindMcqHints = () => {
-      document.querySelectorAll("#mcqHintsHost [data-hstep]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          if (deckEntry.answered || loopState.mcqChosenIdx >= 0) return;
-          const targetStep = Number(btn.dataset.hstep);
-          // B14: Strict sequential hint step-locking
-          if (targetStep !== loopState.hintStep + 1) return;
-          loopState.hintStep = targetStep;
-          loopState.hintUsed = true;
-          document.getElementById("mcqHintsHost").innerHTML = renderStepHintsSectionHtml(hints);
-          bindMcqHints();
-        });
-      });
-    };
-    bindMcqHints();
+    activeAutoHintCtrl = createProgressiveHintController({
+      hostId: "mcqHintsHost",
+      hints,
+      getStep: () => loopState.hintStep,
+      setStep: s => { loopState.hintStep = s; loopState.hintUsed = s > 0; },
+      isBlocked: () => deckEntry.answered || loopState.mcqChosenIdx >= 0 || !loopState.started
+    });
+    activeAutoHintCtrl.start();
 
     const handleChoice = (chosenIdx) => {
       // B2: Strict double-grade guard on deckEntry.answered

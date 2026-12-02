@@ -648,6 +648,52 @@ def test_T2_18_rapid_hook_typing_persists_final_value(env: TestEnv) -> None:
         s.assert_no_errors()
 
 
+def test_T2_19_progressive_auto_hints_across_study_and_pquiz(env: TestEnv) -> None:
+    """Study and Pattern SRS support 3-step hints with step-lock and auto-reveal timer."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # 1. Study tab: auto-hint ON (default 3s) -> Hint 1 auto-reveals, reveal stops further hints
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyHintsHost button[data-hstep='1']").wait_for(state="visible")
+        assert s.page.locator("#studyHintsHost button[data-hstep='2']").is_disabled()
+        assert s.page.locator("#studyHintsHost button[data-hstep='3']").is_disabled()
+
+        # Wait ~3.4s for Hint 1 to auto-reveal
+        s.page.wait_for_timeout(3400)
+        assert s.page.locator("#studyHintsHost .step-hint-item").count() == 1, (
+            "Hint 1 should auto-reveal after 3s in Study tab"
+        )
+        assert not s.page.locator("#studyHintsHost button[data-hstep='2']").is_disabled(), (
+            "Hint 2 should unlock after Hint 1 auto-reveals"
+        )
+
+        # Reveal answer -> auto-hint must stop
+        s.page.locator("#revealBtn").click()
+        s.page.wait_for_timeout(3400)
+        assert s.page.locator("#studyHintsHost .step-hint-item").count() == 1, (
+            "Auto-hint must stop after answer is revealed"
+        )
+
+        # 2. Pattern SRS tab: set auto-hint OFF -> no auto-reveal, manual step-lock works
+        switch_tab(s.page, "pquiz")
+        s.page.locator("#pqAutoHintIntervalSel").select_option("off")
+        s.page.locator("#pqStartBtn").click()
+        s.page.locator("#pqHintsHost button[data-hstep='1']").wait_for(state="visible")
+        s.page.wait_for_timeout(3400)
+        assert s.page.locator("#pqHintsHost .step-hint-item").count() == 0, (
+            "Auto-hint OFF must not auto-reveal hints"
+        )
+
+        s.page.locator("#pqHintsHost button[data-hstep='1']").click()
+        assert s.page.locator("#pqHintsHost .step-hint-item").count() == 1
+        assert not s.page.locator("#pqHintsHost button[data-hstep='2']").is_disabled()
+        s.page.locator("#pqHintsHost button[data-hstep='2']").click()
+        assert s.page.locator("#pqHintsHost .step-hint-item").count() == 2
+        assert not s.page.locator("#pqHintsHost button[data-hstep='3']").is_disabled()
+        s.assert_no_errors()
+
+
 TESTS: list[tuple[str, Callable[[TestEnv], None]]] = [
     ("T2-01", test_T2_01_minimal_bundle_without_meta_no_crash),
     ("T2-02", test_T2_02_xss_payloads_never_execute),
@@ -667,4 +713,5 @@ TESTS: list[tuple[str, Callable[[TestEnv], None]]] = [
     ("T2-16", test_T2_16_dynamic_vt_trap_inflected_and_survive_in_guard),
     ("T2-17", test_T2_17_mobile_viewport_no_overflow_and_compact_topbar),
     ("T2-18", test_T2_18_rapid_hook_typing_persists_final_value),
+    ("T2-19", test_T2_19_progressive_auto_hints_across_study_and_pquiz),
 ]
