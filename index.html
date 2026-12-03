@@ -1560,7 +1560,7 @@ const EMBEDDED_BUNDLE = null;
     const tagLine = `- ⚠️ 記憶博士6分類ミス集計: ①知識不足 ${tagCounts.knowledge_gap} / ②理解ズレ ${tagCounts.misunderstanding} / ③読違 ${tagCounts.misreading} / ④ケアレス ${tagCounts.careless} / ⑤混同 ${tagCounts.confusion} / ⑥順番ミス ${tagCounts.order_error} ｜ 旧・自動タグ: 型ズレ ${tagCounts.prep_pattern} / 混同 ${tagCounts.confusable} / 遅延 ${tagCounts.slow} / 未定着 ${tagCounts.unlearned}`;
     return [
       `## [${todayStr(0)}] study | システム英単語 SRS 進捗サマリー`,
-      `- 本日の復習: **${today.done}語**（レ ${today.ok} / 🔺 ${today.tri} / ❌ ${today.x}）｜ 定着済み(7日以上): **${mastered}語**`,
+      `- 本日の復習: **${today.done}語**（レ ${today.ok} / 🔺 ${today.tri} / ❌ ${today.x}）｜ 本日の新規: **${getTodayNewCount()} / 50語** ｜ 定着済み(7日以上): **${mastered}語**`,
       tagLine,
       slowLine,
       ``,
@@ -2122,6 +2122,9 @@ const EMBEDDED_BUNDLE = null;
     let dNext = c.st === "new" ? initD(g) : clamp(dBefore - FSRS_W[6] * (g - 3), 1, 10);
     dNext = +(FSRS_W[7] * initD(4) + (1 - FSRS_W[7]) * dNext).toFixed(4);
 
+    const wasNew = !c.st || c.st === "new";
+    const introducedOn = c.introducedOn || (wasNew ? todayStr(0) : undefined);
+
     if (grade === "x") {
       // 不正解：FSRS忘却後安定性 S'_f をそのまま使用（α補正なし）
       const sForget = sBefore > 0
@@ -2135,7 +2138,8 @@ const EMBEDDED_BUNDLE = null;
           ef: Math.max(1.50, +((c.ef || 2.3) - 0.20).toFixed(2)),
           lapses: (c.lapses || 0) + 1, streakFast: 0, lastGrade: "x",
           due: todayStr(0), dueTs: Date.now() + 10 * MIN_MS,
-          fsrsS: sForget, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall: false
+          fsrsS: sForget, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall: false,
+          ...(introducedOn ? { introducedOn } : {})
         }
       };
     }
@@ -2178,9 +2182,32 @@ const EMBEDDED_BUNDLE = null;
         streakFast: g === 2 ? 0 : (newStreak >= 3 ? 0 : newStreak),
         lastGrade: grade === "easy" ? "ok" : grade,
         due: todayStr(ivDays), dueTs: 0,
-        fsrsS: sFinal, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall
+        fsrsS: sFinal, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall,
+        ...(introducedOn ? { introducedOn } : {})
       }
     };
+  }
+
+  function recordDailyAnswer(wid, grade, wasNew) {
+    const t = todayStr(0);
+    if (!state.daily[t]) state.daily[t] = { done: 0, ok: 0, tri: 0, x: 0, newWords: [] };
+    if (!Array.isArray(state.daily[t].newWords)) state.daily[t].newWords = [];
+    const dailyKey = grade === "easy" ? "ok" : grade;
+    state.daily[t].done += 1;
+    state.daily[t][dailyKey] = (state.daily[t][dailyKey] || 0) + 1;
+    if (wasNew && wid && !state.daily[t].newWords.includes(wid)) {
+      state.daily[t].newWords.push(wid);
+    }
+  }
+
+  function getTodayNewCount() {
+    const t = todayStr(0);
+    const dailyNew = Array.isArray(state.daily?.[t]?.newWords) ? state.daily[t].newWords.length : 0;
+    let cardNew = 0;
+    for (const c of Object.values(state.cards || {})) {
+      if (c && c.introducedOn === t) cardNew++;
+    }
+    return Math.max(dailyNew, cardNew);
   }
 
   // --- Queue Builder (Calm default: EN->JP + Pattern! Waits on Start screen until user presses Start!) ---
@@ -2314,9 +2341,18 @@ const EMBEDDED_BUNDLE = null;
     const acc = today.done ? Math.round((today.ok/today.done)*100) : null;
     document.getElementById("statAcc").textContent = acc === null ? "即答率 --%" : `即答率 ${acc}% (レ${today.ok}/🔺${today.tri}/❌${today.x})`;
     const paceEl = document.getElementById("statPace"), paceSub = document.getElementById("statPaceSub");
-    if (totalDueCount <= 60) { paceEl.textContent = "+50語 OK"; paceEl.style.color = "var(--ok-fg)"; paceSub.textContent = "🟢 順調（10語×5推奨）"; }
-    else if (totalDueCount <= 100) { paceEl.textContent = "+25語 目安"; paceEl.style.color = "var(--tri-fg)"; paceSub.textContent = "🟡 復習優先モード"; }
-    else { paceEl.textContent = "+0〜10語"; paceEl.style.color = "var(--x-fg)"; paceSub.textContent = "🔴 渋滞ブレーキ作動"; }
+    const todayNew = getTodayNewCount();
+    paceEl.textContent = `${todayNew} / 50語`;
+    if (totalDueCount <= 60) {
+      paceEl.style.color = todayNew >= 50 ? "var(--ok-fg)" : "var(--accent)";
+      paceSub.textContent = "🟢 +50語 OK（10語×5推奨）";
+    } else if (totalDueCount <= 100) {
+      paceEl.style.color = "var(--tri-fg)";
+      paceSub.textContent = "🟡 +25語 目安（復習優先）";
+    } else {
+      paceEl.style.color = "var(--x-fg)";
+      paceSub.textContent = "🔴 +0〜10語（渋滞ブレーキ）";
+    }
     const weakTotal = allWords.filter(w => w.mk==="x"||w.mk==="tri").length;
     const weakCleared = allWords.filter(w => (w.mk==="x"||w.mk==="tri") && state.cards[w.id] && state.cards[w.id].st==="review" && state.cards[w.id].iv>=7).length;
     const patCnt = BUNDLE.meta?.pattern_word_count ?? allWords.filter(w => w.pt && w.pt.length).length;
@@ -2373,12 +2409,14 @@ const EMBEDDED_BUNDLE = null;
         <div class="row" style="justify-content:center; margin-top:6px;">
           ${dueLeft > 0 ? `<button class="primary" id="eResume">残りの復習を準備 (${dueLeft})</button>` : ""}
           <button class="primary" id="eNew10">＋ 新規 10語を準備</button>
+          <button id="eNew50">＋ 新規 50語を準備</button>
           <button id="eSyn">🔗 意味グループ＆型を見る</button>
           <button id="e1h">⏱ 1時間タイマー</button>
         </div>
       </div>`;
       document.getElementById("eResume")?.addEventListener("click", () => buildQueue("auto"));
       document.getElementById("eNew10")?.addEventListener("click", () => buildQueue("new10"));
+      document.getElementById("eNew50")?.addEventListener("click", () => buildQueue("new50"));
       document.getElementById("eSyn")?.addEventListener("click", () => switchTab("synonyms"));
       document.getElementById("e1h")?.addEventListener("click", startOneHourTimer);
       return;
@@ -2588,11 +2626,9 @@ const EMBEDDED_BUNDLE = null;
     undoStack.push({ id:w.id, prevCard:JSON.parse(JSON.stringify(c)), prevIndex:sessionIndex, grade, queueLen:sessionQueue.length });
     if (undoStack.length > 20) undoStack.shift();
     const studyMode = qItem.cardMode === "free_recall" ? "free_recall" : "fill_in_blank";
+    const wasNew = !c.st || c.st === "new";
     state.cards[w.id] = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, { mode: studyMode, hintsUsed: studyHintStep, targetTimeSec: 15 }).next;
-    const t = todayStr(0);
-    if (!state.daily[t]) state.daily[t] = { done:0, ok:0, tri:0, x:0 };
-    const dailyKey = grade === "easy" ? "ok" : grade;
-    state.daily[t].done += 1; state.daily[t][dailyKey] += 1;
+    recordDailyAnswer(w.id, grade, wasNew);
     if (grade === "x") {
       sessionQueue.splice(Math.min(sessionQueue.length, sessionIndex + 5), 0, { id:w.id, cardMode:qItem.cardMode || "en2jp" });
       toast(`❌「${w.w}」を4枚後に再テストします`);
@@ -5371,12 +5407,9 @@ const EMBEDDED_BUNDLE = null;
 
       const effectiveGrade = (rawGrade === "ok" && (isSlow || loopState.hintUsed)) ? "tri" : rawGrade;
       const loopStudyMode = loopState.round === 4 ? "multiple_choice" : loopState.round === 3 ? "free_recall" : "fill_in_blank";
+      const wasNew = !c.st || c.st === "new";
       state.cards[w.id] = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, { mode: loopStudyMode, hintsUsed: loopState.hintStep }).next;
-
-      const t = todayStr(0);
-      if (!state.daily[t]) state.daily[t] = { done:0, ok:0, tri:0, x:0 };
-      state.daily[t].done += 1;
-      state.daily[t][effectiveGrade] += 1;
+      recordDailyAnswer(w.id, effectiveGrade, wasNew);
 
       if (isFast) {
         loopState.fastClearedIds.add(w.id);
@@ -5560,13 +5593,10 @@ const EMBEDDED_BUNDLE = null;
       }
 
       const effectiveGrade = !isCorrect ? "x" : (isSlow || loopState.hintUsed) ? "tri" : "ok";
+      const wasNew = !c.st || c.st === "new";
       const srsRes = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, { mode: "multiple_choice", hintsUsed: loopState.hintStep });
       state.cards[w.id] = srsRes.next;
-
-      const t = todayStr(0);
-      if (!state.daily[t]) state.daily[t] = { done:0, ok:0, tri:0, x:0 };
-      state.daily[t].done += 1;
-      state.daily[t][effectiveGrade] += 1;
+      recordDailyAnswer(w.id, effectiveGrade, wasNew);
 
       // Persist answered state directly on deckEntry so pause/resume/tab-switch/settings-save never double-grade
       deckEntry.answered = true;
