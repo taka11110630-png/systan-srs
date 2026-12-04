@@ -20,11 +20,11 @@
 | **#5** | Phase 2 | `medium` | 渋滞耐性 | バックログ時（`totalDueCount > 80`）の出題順を Descending Retrievability（想起確率降順）へ自動切替 | `completed` |
 | **#7** | Phase 2 | `medium` | 4択設計 | 4択問題の日本語訳を回答前非表示（ヒント／回答後表示）化＋周回MCQ誤答時のセッション内再テストキュー追加 | `completed` |
 | **#8** | Phase 2 | `medium` | 干渉・難語 | `tab-study`（`auto`/`patterns`/`weak`）への `interleaveStudyQueue` 適用、類義語比較の既習後弁別フェーズ推奨化、Leech 閾値統一（`LEECH_THRESHOLD = 3`）＋自動退避＆フック工房誘導 | `completed` |
-| **#10** | Phase 3 | `enhancement` | 転移・多義語 | 文脈バリエーション（復習ごとに例文・コロケーション・AI4択文脈を切替） | `pending` |
-| **#11** | Phase 3 | `enhancement` | 誤答修正 | 高確信ミス（即答かつ不正解）の自動検出・Hypercorrection 強調フィードバック | `pending` |
-| **#12** | Phase 3 | `enhancement` | 精緻化 | Leech語フック工房（Round 2）での1行自作連想・例文入力促進（生成効果） | `pending` |
-| **#13** | Phase 3 | `enhancement` | 多重符号化 | 単語＋動詞の型の音読・シャドーイング促進プロンプト（産出効果） | `pending` |
-| **#14** | Phase 3 | `enhancement` | 生活リズム | 「夜の新規導入 → 睡眠 → 翌朝の再テスト」2分割セッション運用ガイド・時間帯統計 | `pending` |
+| **#10** | Phase 3 | `enhancement` | 転移・多義語 | 文脈バリエーション（復習ごとに例文・コロケーション・AI4択文脈を切替） | `completed` |
+| **#11** | Phase 3 | `enhancement` | 誤答修正 | 高確信ミス（即答かつ不正解）の自動検出・Hypercorrection 強調フィードバック | `completed` |
+| **#12** | Phase 3 | `enhancement` | 精緻化 | Leech語フック工房（Round 2）での1行自作連想・例文入力促進（生成効果） | `completed` |
+| **#13** | Phase 3 | `enhancement` | 多重符号化 | 単語＋動詞の型の音読・シャドーイング促進プロンプト（産出効果） | `completed` |
+| **#14** | Phase 3 | `enhancement` | 生活リズム | 「夜の新規導入 → 睡眠 → 翌朝の再テスト」2分割セッション運用ガイド・時間帯統計 | `completed` |
 
 ---
 
@@ -39,11 +39,13 @@
    - `FSRS_MODE_ALPHA.recognition`（`0.65`）・任意タイピング照合・`reps >= 2` 早期移行・`computeCardRetrievability` 降順バックログ救済・4択日本語訳の回答前非表示＆周回MCQ誤答再テスト・`interleaveStudyQueue`＆`LEECH_THRESHOLD = 3` 統一退避・フック工房救済を実装し、`sw.js` を `systan-srs-shell-v11` へ更新済み。
    - E2E 検証（`python3 tests/run_e2e.py --tier all`）: **90 passed, 1 skipped**（外部任意ファイル不在の `test_T4_08_real_private_pack_integration_readonly` のみスキップ）、**0 failed**（コンソール/ページエラー 0 件）。
    - 主要追加・更新テスト: `tests/test_tier1_features.py` の `test_T1_53_phase2_learning_efficiency_improvements`・`test_T1_22`・`test_T1_25`、および `tests/test_tier3_interactions.py` の `test_T3_01`・`test_T3_02`・`test_T3_07`・`test_T3_08`・`test_T3_10`（周回 MCQ 誤答再テストキュー導入対応）。
-3. **Phase 3（転移・誤答修正・精緻化・音声産出・睡眠生活リズム）**
-   - Phase 2 の Leech 導線・4択フィードバック・通常学習フローを土台として拡張する。
+3. **Phase 3（転移・誤答修正・精緻化・音声産出・睡眠生活リズム）— 完了・E2E検証済み（全14項目完了）**
+   - `getContextVariantsForWord` / `getContextVariantForWord` による文脈切替・`isHypercorrectionError` による高確信ミス強調と再テスト導線・Leech 工房1行自作連想プロンプト・`vocalPrompt` / `speakSequence` / `renderVocalPromptHtml` による回答後音読シャドーイング・`recordDailyAnswer` `byPeriod` 時間帯集計と `getSleepConsolidationStats` 睡眠2分割ガイドを実装し、`sw.js` を `systan-srs-shell-v12` へ更新済み。
+   - E2E 検証（`python3 tests/run_e2e.py --tier all`）: **91 passed, 1 skipped**（`T4-08` 外部任意ファイル不在のためスキップ）、**0 failed**（全92件、コンソール/ページエラー 0 件）。Phase 1〜3 全14項目完了。
+   - 主要追加テスト: `tests/test_tier1_features.py` の `test_T1_54_phase3_learning_efficiency_improvements`。
 4. **各 Phase 完了時の必須チェック**
    - `index.html` の `<script>` ブロックに対する構文検査（`node --check`）。
-   - `sw.js` の `CACHE_NAME` バンプ（例: `systan-srs-shell-v10` → `v11` ...）および `node --check sw.js`。
+   - `sw.js` の `CACHE_NAME` バンプ（例: `systan-srs-shell-v10` → `v11` → `v12`）および `node --check sw.js`。
    - `python3 tests/run_e2e.py` 全 Tier テストパス＆新規受入基準に対応するテスト追加。
    - 完了項目は本書チェックボックス（`- [x]`）および `docs/learning_efficiency_roadmap.json` の `status` を更新する。
 
@@ -208,65 +210,65 @@
 
 ## Phase 3: 転移・高確信誤答修正・精緻化・音読・生活リズム最適化
 
-- [ ] **#10 [pending] 文脈バリエーション（復習ごとに例文・コロケーション・AI4択文脈を切替）**
+- [x] **#10 [completed] 文脈バリエーション（復習ごとに例文・コロケーション・AI4択文脈を切替）**
   - **優先度**: `enhancement` ｜ **カテゴリ**: 転移・多義語
   - **課題 (`index.html`)**: 通常学習や周回フラッシュカードは常に単一の `w.ph` しか出せず、MCQ もセッションカウンタ剰余のみで `extPack.cloze` を参照するため、復習のたびに同一文脈へ固定化されて多義語・初見文脈への転移が起きにくい。
   - **対象ファイル**: `index.html`, `sw.js`
-  - **対象シンボル**: `buildStudyMcqForWord`, `buildMcqForWord`, `renderStudy`, `renderLoopFlashCard`, `getLatestAiReviewForWord`, `previewNext`
+  - **対象シンボル**: `getContextVariantsForWord`, `getContextVariantForWord`, `renderContextBoxHtml`, `buildStudyMcqForWord`, `buildMcqForWord`, `renderStudy`, `renderLoopFlashCard`, `getLatestAiReviewForWord`, `previewNext`
   - **実装仕様**:
-    - `w.ph`、`extPack.cloze`、`aiReviews` の `check_phrase`、`w.pt` コロケーションを束ねる文脈取得ヘルパー（`getContextVariantForWord`）とカード別ローテーション状態（`c.ctxIdx` / `lastClozeId`）を導入し、復習ごとに異なる文脈（回答前ネタバレ防止マスク付き）へ自動切替する。
+    - `w.ph`、`extPack.cloze`、`aiReviews` の `check_phrase`、`w.pt` コロケーションを束ねる文脈取得ヘルパー（`getContextVariantsForWord` / `getContextVariantForWord`）と表示UI（`renderContextBoxHtml`）およびカード別ローテーション状態（`c.ctxIdx` / `lastClozeId`）を導入し、確定コミットごと（`advanceContext: true`）に異なる文脈（回答前ネタバレ防止マスク付き）へ自動切替＋「🔀 別の文脈」手動切替を提供する。
   - **受入基準**:
     - 複数文脈を持つ語を繰り返し復習・MCQ 出題したとき、直前と異なる文脈・問題文が提示されること。
     - 切替後の全出力形式で回答前ネタバレ防止が維持されること。
   - **根拠文献**:
     - Bolger, D. J., Balass, M., Landen, E., & Perfetti, C. A. (2008). [Context variation and definitions in learning the meanings of words](https://www.tandfonline.com/doi/abs/10.1080/01638530701792826). *Discourse Processes*, 45(2), 122–159.
 
-- [ ] **#11 [pending] 高確信ミス（即答かつ不正解）の自動検出・Hypercorrection 強調フィードバック**
+- [x] **#11 [completed] 高確信ミス（即答かつ不正解）の自動検出・Hypercorrection 強調フィードバック**
   - **優先度**: `enhancement` ｜ **カテゴリ**: 誤答修正
   - **課題 (`index.html`)**: 現在は正解時のみ `isFast` を判定しており、ヒントなし・即答閾値内（`ms <= th.fast`）で自信満々に誤答した「高確信ミス」を検出・強調するフィードバック機構がない。
   - **対象ファイル**: `index.html`, `sw.js`
-  - **対象シンボル**: `renderStudy`, `submitGrade`, `renderLoopMcqCard`, `renderLoopFlashCard`, `renderLoopSummary`, `getLatThresholds`, `recordLatency`
+  - **対象シンボル**: `isHypercorrectionError`, `renderStudy`, `submitGrade`, `renderLoopMcqCard`, `renderLoopFlashCard`, `renderLoopSummary`, `getLatThresholds`, `recordLatency`
   - **実装仕様**:
-    - `!isCorrect && timed && ms <= th.fast && !hintUsed`（およびフラッシュカード高速開示後の `x` 評価）を高確信ミス（`hyperError`）として検出し、誤答選択肢と正解・`trap` の対比を強調表示して `sessionLogs` / `latLog` へ記録、`renderLoopSummary` で優先再テストを促す。
+    - `isHypercorrectionError` により `!isCorrect && timed && ms <= th.fast && !hintUsed`（およびフラッシュカード高速開示後の `x` 評価）を高確信ミス（`hyperError`）として検出し、誤答選択肢と正解・`trap` の対比を強調表示して `sessionLogs` / `latLog` へ記録、`renderLoopSummary` で高確信ミス語一覧と `#sumRetestHyperBtn` 優先再テストを促す。
   - **受入基準**:
     - タイマーON・ヒント未使用かつ `ms <= th.fast` での MCQ 誤答時に Hypercorrection 強調UIが表示されること。
     - 遅延誤答（`ms > th.fast`）やヒント使用後誤答では発火しないこと。
   - **根拠文献**:
     - Butterfield, B., & Metcalfe, J. (2001). [Errors committed with high confidence are hypercorrected](https://pubmed.ncbi.nlm.nih.gov/11713883/). *Journal of Experimental Psychology: Learning, Memory, and Cognition*, 27(6), 1491–1494.
 
-- [ ] **#12 [pending] Leech語フック工房（Round 2）での1行自作連想・例文入力促進（生成効果）**
+- [x] **#12 [completed] Leech語フック工房（Round 2）での1行自作連想・例文入力促進（生成効果）**
   - **優先度**: `enhancement` ｜ **カテゴリ**: 精緻化
   - **課題 (`index.html`)**: `renderHookWorkshopCard` は3軸フック入力欄を備えるものの、未記入のままでも素通りできるため、Leech 語に対して既成情報を見るだけの受動確認に終わりやすい。
   - **対象ファイル**: `index.html`, `sw.js`
   - **対象シンボル**: `renderHookWorkshopCard`, `saveUserHook`, `renderMergedHookPanelHtml`, `openWordModal`
   - **実装仕様**:
-    - Leech 語かつ自作フック・メモが空のとき、1行自作連想・短文入力を促すキューとフォーカス誘導（スキップ選択肢も併設しブロックはしない）を追加し、入力完了時に即座に保存・視覚フィードバックを行う。
+    - Leech 語かつ自作フック・メモが空のとき、`renderHookWorkshopCard`（および `openWordModal`）に1行自作連想・短文入力を促すキューとフォーカス誘導（スキップ選択肢も併設しブロックはしない）を追加し、入力完了時に `userHooks` / `note` へ即座に保存・視覚フィードバックを行う。
   - **受入基準**:
     - Round 2 工房で Leech 語かつ未記入時に 1 行連想入力プロンプトが強調表示され、入力後 `userHooks`/`note` へ永続保存されること。
     - スキップ操作で入力なし進行も可能であること。
   - **根拠文献**:
     - Slamecka, N. J., & Graf, P. (1978). [The generation effect: Delineation of a phenomenon](https://www.researchgate.net/publication/232485723_The_generation_effect_Delineation_of_a_phenomenon). *Journal of Experimental Psychology: Human Learning and Memory*, 4(6), 592–604.
 
-- [ ] **#13 [pending] 単語＋動詞の型の音読・シャドーイング促進プロンプト（産出効果）**
+- [x] **#13 [completed] 単語＋動詞の型の音読・シャドーイング促進プロンプト（産出効果）**
   - **優先度**: `enhancement` ｜ **カテゴリ**: 多重符号化
   - **課題 (`index.html`)**: 音声再生機能（`speak`）は単発確認に留まり、回答開示後に単語＋動詞の型＋ミニフレーズを声に出して復唱・シャドーイングさせる導線がない。
   - **対象ファイル**: `index.html`, `sw.js`
-  - **対象シンボル**: `speak`, `renderStudy`, `revealCard`, `renderLoopFlashCard`, `renderPatternQuiz`, `extractVerbSkeletons`, `getPrimaryVerbPattern`
+  - **対象シンボル**: `speak`, `speakSequence`, `renderVocalPromptHtml`, `renderStudy`, `revealCard`, `renderLoopFlashCard`, `renderLoopMcqCard`, `renderPatternQuiz`, `extractVerbSkeletons`, `getPrimaryVerbPattern`
   - **実装仕様**:
-    - 回答開示後に「単語＋動詞の型＋例文」の音読・シャドーイングプロンプトおよび連続再生ボタン（設定で ON/OFF 可）を表示し、回答前フォーマット（`ja2en`/`free_recall`/`cloze`/`mcq`）のネタバレ禁止とキーボード評価速度を損なわずに産出効果を取り入れる。
+    - 回答開示後のみ `renderVocalPromptHtml` で「単語＋動詞の型＋例文」の音読・シャドーイングプロンプトおよび `speakSequence` 連続再生ボタン（`state.vocalPrompt` 設定・`#vocalPromptChk` / `#loopVocalPromptChk` で ON/OFF 可）を表示し、回答前フォーマット（`ja2en`/`free_recall`/`cloze`/`mcq`）のネタバレ禁止と `#autoAudioChk` 準拠・キーボード評価速度を損なわずに産出効果を取り入れる。
   - **受入基準**:
     - 回答開示後のみ音読プロンプトが表示され、設定切替と連続音声再生が機能すること。
     - 回答前の英単語非公開フォーマットで音声・テキストの答え漏れが起きないこと。
   - **根拠文献**:
     - MacLeod, C. M., Gopie, N., Hourihan, K. L., Neary, K. R., & Ozubko, J. D. (2010). [The production effect: Delineation of a phenomenon](https://pubmed.ncbi.nlm.nih.gov/20438265/). *Journal of Experimental Psychology: Learning, Memory, and Cognition*, 36(3), 671–685.
 
-- [ ] **#14 [pending] 「夜の新規導入 → 睡眠 → 翌朝の再テスト」2分割セッション運用ガイド・時間帯統計**
+- [x] **#14 [completed] 「夜の新規導入 → 睡眠 → 翌朝の再テスト」2分割セッション運用ガイド・時間帯統計**
   - **優先度**: `enhancement` ｜ **カテゴリ**: 生活リズム
   - **課題 (`index.html`)**: `recordDailyAnswer` は日付合算のみを記録し、朝・昼・夜の時間帯別成績や「夜の新規導入 → 睡眠 → 翌朝再テスト」を促すスケジュールガイド・統計・ワンタップ再テスト導線がない。
   - **対象ファイル**: `index.html`, `sw.js`
-  - **対象シンボル**: `recordDailyAnswer`, `normalizeStateObj`, `buildInitialState`, `renderSchedule`, `renderStats`, `buildWikiSummaryMd`, `buildQueue`
+  - **対象シンボル**: `getDayPeriod`, `emptyByPeriod`, `ensureDailyPeriodShape`, `recordDailyAnswer`, `getSleepConsolidationStats`, `normalizeStateObj`, `buildInitialState`, `renderSchedule`, `renderStats`, `buildWikiSummaryMd`, `buildQueue`
   - **実装仕様**:
-    - `recordDailyAnswer` で朝（04:00–11:59）・昼（12:00–17:59）・夜（18:00–03:59）の `byPeriod` 集計を後方互換で追加し（`normalizeStateObj` で補完）、`getSleepConsolidationStats()` とともに `tab-schedule` へ睡眠2分割セッション運用ガイド・時間帯別グラフ・前日導入語の翌朝再テストワンタップ起動ボタンを追加する。
+    - `recordDailyAnswer` で朝（04:00–11:59）・昼（12:00–17:59）・夜（18:00–03:59）の `byPeriod` 集計を後方互換で追加し（`ensureDailyPeriodShape` / `normalizeStateObj` で補完、`undoBtn` 取消対応）、`getSleepConsolidationStats()` とともに `tab-schedule`（`#sleepRoutineCard`）および `buildWikiSummaryMd` へ睡眠2分割セッション運用ガイド・時間帯別グラフ・前日導入語の翌朝再テストワンタップ起動ボタンを追加する。
   - **受入基準**:
     - 既存 `state.daily` フォーマットとの後方互換を保ったまま `byPeriod.{morning,daytime,night}` が記録されること。
     - `tab-schedule` に睡眠2分割ガイドと時間帯統計が表示され、前日導入語の朝再テストを起動できること。

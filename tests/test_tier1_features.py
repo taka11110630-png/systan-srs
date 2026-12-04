@@ -1181,6 +1181,7 @@ TESTS: list[tuple[str, Callable[[TestEnv], None]]] = [
     ("T1-46", test_T1_46_quiz_only_focus_tab),
     ("T1-52", lambda env: test_T1_52_phase1_learning_efficiency_improvements(env)),
     ("T1-53", lambda env: test_T1_53_phase2_learning_efficiency_improvements(env)),
+    ("T1-54", lambda env: test_T1_54_phase3_learning_efficiency_improvements(env)),
 ]
 
 
@@ -1888,16 +1889,22 @@ def test_T1_52_phase1_learning_efficiency_improvements(env: TestEnv) -> None:
         s.page.locator("#tab-study.active").wait_for(state="visible")
         assert s.page.locator("#fsrsExamDateInput").input_value() == ""
         s.page.locator("#startSessionBtn").click()
-        for _ in range(12):
+        base_iv = None
+        for idx in range(12):
             s.page.locator("#revealBtn").click()
+            if idx == 0:
+                m_base = re.search(r"(\d+)\s*日後", s.page.locator("#gradeOk .grade-next").inner_text())
+                assert m_base, f"Expected base interval in #gradeOk .grade-next, got {s.page.locator('#gradeOk .grade-next').inner_text()!r}"
+                base_iv = int(m_base.group(1))
             s.page.locator("#gradeOk").click()
             s.page.wait_for_timeout(20)
 
         st_fuzz = read_local_state(s.page)
         ivs = [st_fuzz["cards"][k]["iv"] for k in seeded_12]
-        med = statistics.median(ivs)
-        assert all(abs(iv - med) <= (med * 0.06 + 1.0) for iv in ivs), (
-            f"Fuzz intervals drifted beyond ±6% (+1d rounding) of median {med}: {ivs}"
+        assert base_iv is not None
+        expected_delta = max(1, round(base_iv * 0.05))
+        assert all(abs(iv - base_iv) <= (expected_delta + 1) for iv in ivs), (
+            f"Fuzz intervals drifted beyond ±5% (+1d) of base {base_iv} (delta={expected_delta}): {ivs}"
         )
         assert len(set(ivs)) >= 2, f"Expected >=2 distinct fuzzed intervals across 12 identical cards, got {ivs}"
         s.assert_no_errors()
@@ -2448,3 +2455,467 @@ def test_T1_53_phase2_learning_efficiency_improvements(env: TestEnv) -> None:
                 f"Study auto queue failed to interleave transitive_trap cards: {presented_words}"
             )
         s.assert_no_errors()
+
+
+def test_T1_54_phase3_learning_efficiency_improvements(env: TestEnv) -> None:
+    """Phase 3 (#10, #11, #12, #13, #14): context variation, hypercorrection, Leech 1-line generation, vocalization prompt, and sleep 2-split routine."""
+
+    def _local_today_offsets(page, offsets: list[int]) -> dict[int, str]:
+        raw = page.evaluate(
+            """(offs) => {
+                const res = {};
+                for (const off of offs) {
+                    const d = new Date();
+                    d.setHours(0, 0, 0, 0);
+                    d.setDate(d.getDate() + off);
+                    res[off] = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                }
+                return res;
+            }""",
+            offsets,
+        )
+        return {int(k): v for k, v in raw.items()}
+
+    # 1. #10 Context variation (cycling, ctxIdx/lastClozeId persistence, multi-cloze non-repeat, pre-reveal cloze masking)
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        switch_tab(s.page, "loop")
+        upload_ai_pack(s.page, fixture_path("synthetic_ai_pack.json"))
+
+        today = _local_today_offsets(s.page, [0])[0]
+        s.page.evaluate(
+            """(today) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.cards['SYN-S1-01'] = {
+                    st: 'review', step: 1, iv: 1, ef: 2.3, fsrsS: 1.5, fsrsD: 5.0,
+                    reps: 1, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 86400000, due: today, dueTs: 0, note: ''
+                };
+                st.adaptiveApplied = false;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            today,
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+
+        # Pre-reveal: context badge/button must NOT be visible
+        assert not s.page.locator("[data-testid='context-variant-badge']").is_visible(), (
+            "Context variant badge must be hidden before reveal"
+        )
+        s.page.locator("#revealBtn").click()
+
+        badge = s.page.locator("[data-testid='context-variant-badge']")
+        cycle_btn = s.page.locator("[data-testid='cycle-context-btn']")
+        badge.wait_for(state="visible")
+        assert cycle_btn.is_visible()
+        phrase_before = s.page.locator("#studyContextBoxWrap .phrase-en").inner_text().strip()
+        assert "discuss the urban policy" in phrase_before
+
+        cycle_btn.click()
+        phrase_after = s.page.locator("#studyContextBoxWrap .phrase-en").inner_text().strip()
+        assert phrase_after != phrase_before, (
+            f"Expected cycle-context-btn to switch displayed phrase, got {phrase_after!r}"
+        )
+        assert "harbor budget" in phrase_after
+        assert "2/" in badge.inner_text()
+        # Cycling context in-place must NOT mutate c.ctxIdx before grading
+        assert read_local_state(s.page)["cards"]["SYN-S1-01"].get("ctxIdx", 0) == 0
+
+        # Grading commits ctxIdx increment
+        s.page.locator("#gradeOk").click()
+        assert read_local_state(s.page)["cards"]["SYN-S1-01"].get("ctxIdx") == 1
+
+        # Pre-reveal cloze mode masks target word (zero spoiler) across both word-blank & prep-blank ext_cloze contexts
+        s.page.evaluate(
+            """() => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                st.cards['SYN-S1-01'].ctxIdx = 1; // SYN-Q-01 (discuss)
+                st.cards['SYN-S1-05'].ctxIdx = 1; // SYN-Q-02 (apologize + prep blank)
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#modeBar button[data-mode='cloze']").click()
+        s.page.locator("#startSessionBtn").click()
+
+        # Card 1: discuss (ctxIdx=1 -> SYN-Q-01)
+        cloze_txt_1 = s.page.locator("#studyCardArea .word-stage").inner_text().lower()
+        assert "harbor budget" in cloze_txt_1, f"Expected AI cloze context on cloze front, got: {cloze_txt_1}"
+        assert "discuss" not in cloze_txt_1, f"Spoiler leak on pre-reveal cloze for discuss: {cloze_txt_1}"
+        assert s.page.locator("#studyCardArea .cloze-blank").count() >= 1
+
+        # Advance through cards 1..4 to reach SYN-S1-05 (apologize, ctxIdx=1 -> SYN-Q-02)
+        for _ in range(4):
+            s.page.locator("#revealBtn").click()
+            s.page.locator("#gradeOk").click()
+            s.page.wait_for_timeout(15)
+        cloze_txt_5 = s.page.locator("#studyCardArea .word-stage").inner_text().lower()
+        assert "apologiz" not in cloze_txt_5, (
+            f"Pre-reveal cloze leaked target word 'apologize' from ext_cloze prep-blank stem: {cloze_txt_5}"
+        )
+        assert s.page.locator("#studyCardArea .cloze-blank").count() >= 1
+        s.page.locator("#focusExitBtn").click()
+
+        # Multi-cloze word (SYN-S1-09 'enable': SYN-Q-04 + SYN-Q-10) avoids repeating lastClozeId across MCQ commits
+        def _seed_enable_mcq(ctx_idx: int, last_cid: str) -> None:
+            s.page.evaluate(
+                """([today, ctxIdx, lastCid]) => {
+                    const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                    for (const k of Object.keys(st.cards)) {
+                        st.cards[k].due = '2099-12-31';
+                        st.cards[k].dueTs = 0;
+                    }
+                    st.cards['SYN-S1-09'] = {
+                        st: 'review', step: 3, iv: 8, ef: 2.3, fsrsS: 8.5, fsrsD: 5.0,
+                        reps: 3, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                        lastReviewTs: Date.now() - 8 * 86400000, due: today, dueTs: 0,
+                        note: '', ctxIdx: ctxIdx, ...(lastCid ? { lastClozeId: lastCid } : {})
+                    };
+                    st.adaptiveApplied = true;
+                    localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+                }""",
+                [today, ctx_idx, last_cid],
+            )
+            s.page.reload(wait_until="domcontentloaded")
+            s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        _seed_enable_mcq(0, "")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyMcqChoicesGrid").wait_for(state="visible")
+        stem_1 = s.page.locator(".mcq-stem-en").inner_text().strip()
+        s.page.locator("#studyMcqChoicesGrid .mcq-btn").first.click()
+        s.page.locator("#gradeOk").click()
+
+        card_after_1 = read_local_state(s.page)["cards"]["SYN-S1-09"]
+        assert card_after_1.get("ctxIdx") == 1
+        first_cloze_id = card_after_1.get("lastClozeId", "")
+        assert first_cloze_id in ("SYN-Q-04", "SYN-Q-10"), f"Expected recorded lastClozeId, got {card_after_1}"
+
+        _seed_enable_mcq(card_after_1["ctxIdx"], first_cloze_id)
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyMcqChoicesGrid").wait_for(state="visible")
+        stem_2 = s.page.locator(".mcq-stem-en").inner_text().strip()
+        assert stem_2 != stem_1, (
+            f"Multi-cloze MCQ repeated the same stem for SYN-S1-09 (lastClozeId={first_cloze_id}): {stem_1!r}"
+        )
+        s.assert_no_errors()
+
+    # 2. #11 Hypercorrection detection, hint/slow guards, Loop summary, and #sumRetestHyperBtn
+    clock_helper = """
+    (() => {
+        window.__clockOffset = 0;
+        const origPerfNow = performance.now.bind(performance);
+        const origDateNow = Date.now.bind(Date);
+        performance.now = () => origPerfNow() + window.__clockOffset;
+        Date.now = () => origDateNow() + window.__clockOffset;
+    })();
+    """
+    with env.new_session(init_script=clock_helper) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        pack = load_fixture_json("synthetic_ai_pack.json")
+        bundle = load_fixture_json("synthetic_bundle.json")
+        wid_to_word = {w["id"]: w for w in bundle["words"]}
+        stem_to_item = {c["stem"].split("(")[0].strip()[:24]: c for c in pack["cloze"]}
+
+        def _match_cloze(stem_txt: str) -> dict:
+            for pref, item in stem_to_item.items():
+                if pref in stem_txt:
+                    return item
+            raise AssertionError(f"Unmatched stem: {stem_txt!r}")
+
+        def _click_choice(target_text: str) -> None:
+            btns = s.page.locator("#mcqChoicesGrid button[data-cidx]")
+            for idx in range(btns.count()):
+                if btns.nth(idx).locator("span").nth(1).inner_text().strip() == target_text:
+                    btns.nth(idx).click()
+                    return
+            raise AssertionError(f"Choice {target_text!r} not found")
+
+        switch_tab(s.page, "loop")
+        upload_ai_pack(s.page, fixture_path("synthetic_ai_pack.json"))
+        select_loop_target(s.page, "ext_cloze")
+        select_loop_level(s.page, "common")  # 4 items: SYN-Q-01..SYN-Q-04
+        select_loop_mode(s.page, "single")
+        select_loop_focus(s.page, "mcq")
+        select_loop_size(s.page, 10)
+        assert s.page.locator("#loopTimerChk").is_checked()
+        assert s.page.locator("#loopAutoHintIntervalSel").input_value() == "off"
+        start_loop_session(s.page)
+
+        # Q1: Immediate WRONG without hint -> Hypercorrection banner + hyperError: true in latLog
+        s.page.locator("#mcqChoicesGrid").wait_for(state="visible")
+        item1 = _match_cloze(s.page.locator(".mcq-stem-en").inner_text())
+        wrong1 = next(ch for ch in item1["choices"] if ch != item1["choices"][item1["answer"]])
+        _click_choice(wrong1)
+        banner1 = s.page.locator("[data-testid='hypercorrection-banner']")
+        banner1.wait_for(state="visible")
+        assert wrong1 in banner1.inner_text() and item1["choices"][item1["answer"]] in banner1.inner_text()
+        st_q1 = read_local_state(s.page)
+        assert st_q1["latLog"][item1["wid"]][-1].get("hyperError") is True, (
+            f"Expected hyperError: true in latLog for {item1['wid']}, got {st_q1['latLog']}"
+        )
+        assert st_q1["cards"][item1["wid"]].get("lastClozeId") == item1["id"]
+        assert st_q1["cards"][item1["wid"]].get("ctxIdx", 0) >= 1
+        s.page.locator("#mcqNextBtn").click()
+
+        # Q2: Click [data-testid="mcq-ja-hint-btn"] first, then WRONG -> NO hypercorrection banner
+        s.page.locator("#mcqChoicesGrid").wait_for(state="visible")
+        item2 = _match_cloze(s.page.locator(".mcq-stem-en").inner_text())
+        s.page.locator("[data-testid='mcq-ja-hint-btn']").click()
+        wrong2 = next(ch for ch in item2["choices"] if ch != item2["choices"][item2["answer"]])
+        _click_choice(wrong2)
+        s.page.locator("#mcqNextBtn").wait_for(state="visible")
+        assert s.page.locator("[data-testid='hypercorrection-banner']").count() == 0, (
+            "Hypercorrection banner must NOT trigger when hint was used"
+        )
+        assert not read_local_state(s.page)["latLog"][item2["wid"]][-1].get("hyperError")
+        s.page.locator("#mcqNextBtn").click()
+
+        # Q3: Slow WRONG (advance virtual clock > 5s fast threshold) -> NO hypercorrection banner
+        s.page.locator("#mcqChoicesGrid").wait_for(state="visible")
+        item3 = _match_cloze(s.page.locator(".mcq-stem-en").inner_text())
+        s.page.evaluate("() => { window.__clockOffset += 6500; }")
+        wrong3 = next(ch for ch in item3["choices"] if ch != item3["choices"][item3["answer"]])
+        _click_choice(wrong3)
+        s.page.locator("#mcqNextBtn").wait_for(state="visible")
+        assert s.page.locator("[data-testid='hypercorrection-banner']").count() == 0, (
+            "Hypercorrection banner must NOT trigger when ms > th.fast"
+        )
+        assert not read_local_state(s.page)["latLog"][item3["wid"]][-1].get("hyperError")
+        s.page.locator("#mcqNextBtn").click()
+
+        # Finish Q4 and any retry cards correctly to reach Loop Summary
+        for _ in range(15):
+            grid = s.page.locator("#mcqChoicesGrid")
+            if grid.count() == 0 or not grid.is_visible():
+                break
+            cur_item = _match_cloze(s.page.locator(".mcq-stem-en").inner_text())
+            _click_choice(cur_item["choices"][cur_item["answer"]])
+            s.page.locator("#mcqNextBtn").wait_for(state="visible")
+            s.page.locator("#mcqNextBtn").click()
+            s.page.wait_for_timeout(20)
+
+        sum_badge = s.page.locator("[data-testid='summary-hyper-badge']")
+        sum_sec = s.page.locator("[data-testid='summary-hyper-section']")
+        retest_btn = s.page.locator("#sumRetestHyperBtn")
+        sum_badge.wait_for(state="visible")
+        sum_sec.wait_for(state="visible")
+        assert retest_btn.is_visible()
+        assert "1件" in sum_badge.inner_text()
+        hyper_word = wid_to_word[item1["wid"]]["w"]
+        non_hyper_word2 = wid_to_word[item2["wid"]]["w"]
+        assert hyper_word in sum_sec.inner_text()
+        assert non_hyper_word2 not in sum_sec.inner_text()
+
+        # Verify 390px mobile layout has zero horizontal overflow on summary hyper section
+        s.page.set_viewport_size({"width": 390, "height": 844})
+        s.page.wait_for_timeout(60)
+        assert s.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        s.page.set_viewport_size({"width": 1280, "height": 860})
+
+        retest_btn.click()
+        s.page.locator("#loopStartBtn").wait_for(state="visible")
+        assert "高確信ミス" in s.page.locator("#loopCardArea").inner_text()
+        s.page.locator("#loopStartBtn").click()
+        s.page.locator("#lfRevealBtn").wait_for(state="visible")
+        assert wid_to_word[item1["wid"]]["m"] in s.page.locator("#loopCardArea").inner_text()
+        s.assert_no_errors()
+
+    # 3. #12 Leech Hook Workshop 1-line generation & non-blocking skip
+    with env.new_session(viewport={"width": 390, "height": 844}) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        s.page.evaluate(
+            """() => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k] = { ...st.cards[k], st: 'new', due: '2099-12-31', dueTs: 0 };
+                }
+                for (const wid of ['SYN-S1-01', 'SYN-S1-02']) {
+                    st.cards[wid] = {
+                        st: 'relearning', step: 0, iv: 1, ef: 1.9, fsrsS: 0.8, fsrsD: 6.5,
+                        reps: 3, lapses: 3, leechSuspended: true, streakFast: 0,
+                        lastGrade: 'x', lastReviewTs: Date.now() - 86400000,
+                        due: '2099-12-31', dueTs: 0, note: ''
+                    };
+                }
+                st.userHooks = {};
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        ws_btn = s.page.locator("[data-testid='leech-workshop-btn']")
+        ws_btn.wait_for(state="visible")
+        ws_btn.click()
+        s.page.locator("#tab-loop.active").wait_for(state="visible")
+
+        cue = s.page.locator("[data-testid='leech-generation-cue']")
+        cue.wait_for(state="visible")
+        assert cue.get_attribute("data-state") == "prompt"
+        assert s.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+        s.page.locator("[data-testid='leech-quick-gen-input']").fill("GEN_HOOK_DISCUSS_1LINE")
+        s.page.locator("[data-testid='leech-gen-save-btn']").click()
+        assert cue.get_attribute("data-state") == "done"
+
+        st_saved = read_local_state(s.page)
+        assert st_saved["cards"]["SYN-S1-01"]["note"] == "GEN_HOOK_DISCUSS_1LINE"
+        assert st_saved["userHooks"]["SYN-S1-01"]["mn"] == "GEN_HOOK_DISCUSS_1LINE"
+
+        # Advance to 2nd Leech word (unfilled) and test non-blocking skip
+        s.page.locator("#hwNextBtn").click()
+        cue2 = s.page.locator("[data-testid='leech-generation-cue']")
+        cue2.wait_for(state="visible")
+        assert cue2.get_attribute("data-state") == "prompt"
+        s.page.locator("[data-testid='leech-gen-skip-btn']").click()
+        s.page.locator("#sumNextSetBtn").wait_for(state="visible")
+        assert read_local_state(s.page)["cards"]["SYN-S1-02"]["note"] == ""
+        s.assert_no_errors()
+
+    # 4. #13 Vocalization / Shadowing prompt (post-reveal only, speakSequence spy, autoAudio compliance, toggle OFF)
+    speech_spy = """
+    (() => {
+        window.__spokenCalls = [];
+        const fakeSynth = {
+            cancel: () => {},
+            speak: (u) => { window.__spokenCalls.push(u && u.text ? String(u.text) : String(u)); },
+            getVoices: () => []
+        };
+        try {
+            Object.defineProperty(window, 'speechSynthesis', { value: fakeSynth, configurable: true });
+        } catch (e) {}
+    })();
+    """
+    with env.new_session(init_script=speech_spy) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        assert not s.page.locator("#autoAudioChk").is_checked()
+
+        # Study free_recall
+        s.page.locator("#modeBar button[data-mode='free_recall']").click()
+        study_chk = s.page.locator("#vocalPromptChk")
+        assert study_chk.is_visible() and study_chk.is_checked()
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").wait_for(state="visible")
+        assert s.page.locator("[data-testid='vocal-prompt']").count() == 0, (
+            "Vocal prompt must NOT appear before reveal in Study free_recall"
+        )
+
+        s.page.evaluate("() => { window.__spokenCalls = []; }")
+        s.page.locator("#revealBtn").click()
+        vocal = s.page.locator("[data-testid='vocal-prompt']")
+        vocal.wait_for(state="visible")
+        # T3-06 compliance: unchecked #autoAudioChk must NOT auto-speak on reveal
+        assert s.page.evaluate("() => window.__spokenCalls") == []
+
+        shadow_btn = s.page.locator("[data-testid='shadow-play-btn']")
+        shadow_btn.click()
+        spoken = s.page.evaluate("() => window.__spokenCalls")
+        assert len(spoken) >= 2 and "discuss" in spoken[0].lower() and "urban policy" in spoken[1].lower(), (
+            f"Expected speakSequence with pattern/word & phrase, got {spoken}"
+        )
+        s.page.locator("#focusExitBtn").click()
+
+        # Loop ja2en
+        switch_tab(s.page, "loop")
+        select_loop_mode(s.page, "single")
+        select_loop_focus(s.page, "ja2en")
+        select_loop_target(s.page, "stage_batch")
+        s.page.locator("#loopStageSel").select_option("1")
+        s.page.locator("#loopRangeFrom").fill("1")
+        s.page.locator("#loopRangeTo").fill("1")
+        s.page.locator("#loopApplyRangeBtn").click()
+        start_loop_session(s.page)
+        s.page.locator("#lfRevealBtn").wait_for(state="visible")
+        assert s.page.locator("[data-testid='vocal-prompt']").count() == 0, (
+            "Vocal prompt must NOT appear before reveal in Loop ja2en"
+        )
+        s.page.evaluate("() => { window.__spokenCalls = []; }")
+        s.page.locator("#lfRevealBtn").click()
+        s.page.locator("#lfAnsArea [data-testid='vocal-prompt']").wait_for(state="visible")
+        assert s.page.evaluate("() => window.__spokenCalls") == []
+        s.page.locator("#lfShadowBtn").click()
+        spoken_loop = s.page.evaluate("() => window.__spokenCalls")
+        assert len(spoken_loop) >= 2 and "discuss" in spoken_loop[0].lower()
+
+        # Uncheck vocalPrompt toggle -> prompt hidden on reveal
+        s.page.locator("#lfPauseBtn").click()
+        loop_chk = s.page.locator("#loopVocalPromptChk")
+        loop_chk.uncheck()
+        assert read_local_state(s.page).get("vocalPrompt") is False
+        start_loop_session(s.page)
+        s.page.locator("#lfRevealBtn").click()
+        s.page.locator("#lfAnsArea").wait_for(state="visible")
+        assert s.page.locator("[data-testid='vocal-prompt']").count() == 0, (
+            "Vocal prompt must stay hidden when vocalPrompt toggle is unchecked"
+        )
+        s.assert_no_errors()
+
+    # 5. #14 Sleep 2-split routine & byPeriod stats + yesterday morning retest launch
+    with env.new_session(viewport={"width": 390, "height": 844}) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        dates = _local_today_offsets(s.page, [0, -1])
+        today, yesterday = dates[0], dates[-1]
+
+        # Grade one card in Study -> verify daily[today].byPeriod + legacy fields
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeOk").click()
+        st_daily = read_local_state(s.page)["daily"][today]
+        assert st_daily["done"] >= 1 and st_daily["ok"] >= 1
+        assert "tri" in st_daily and "x" in st_daily
+        bp = st_daily.get("byPeriod", {})
+        assert set(bp.keys()) == {"morning", "daytime", "night"}, f"Unexpected byPeriod keys: {bp}"
+        assert sum(bp[p]["done"] for p in ("morning", "daytime", "night")) == st_daily["done"]
+        assert sum(bp[p]["ok"] for p in ("morning", "daytime", "night")) == st_daily["ok"]
+
+        # Seed a yesterday-introduced word ('SYN-S1-05' apologize), check #tab-schedule & launch morning retest
+        s.page.evaluate(
+            """(yesterday) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                    delete st.cards[k].introducedOn;
+                }
+                st.cards['SYN-S1-05'] = {
+                    st: 'learning', step: 1, iv: 1, ef: 2.3, fsrsS: 0.4, fsrsD: 5.0,
+                    reps: 1, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 86400000, due: '2099-12-31', dueTs: 0,
+                    introducedOn: yesterday, note: ''
+                };
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            yesterday,
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        switch_tab(s.page, "schedule")
+
+        routine_card = s.page.locator("[data-testid='sleep-routine-card']")
+        guide_banner = s.page.locator("[data-testid='sleep-guide-banner']")
+        period_stats = s.page.locator("[data-testid='sleep-period-stats']")
+        retest_yest_btn = s.page.locator("[data-testid='morning-retest-btn']")
+        routine_card.wait_for(state="visible")
+        assert guide_banner.is_visible() and len(guide_banner.inner_text().strip()) > 0
+        assert period_stats.is_visible()
+        stats_txt = period_stats.inner_text()
+        assert "朝" in stats_txt and "昼" in stats_txt and "夜" in stats_txt
+        assert not retest_yest_btn.is_disabled()
+        assert "1語" in retest_yest_btn.inner_text()
+        assert s.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+        retest_yest_btn.click()
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        assert "翌朝再テスト" in s.page.locator("#studyCardArea").inner_text()
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").wait_for(state="visible")
+        assert "apologize" in s.page.locator("#studyCardArea .headword").inner_text().lower()
+        s.assert_no_errors()
+

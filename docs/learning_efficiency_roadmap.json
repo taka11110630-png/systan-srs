@@ -1,7 +1,7 @@
 {
   "project": "systan-srs",
   "title": "systan-srs 学習効率最適化ロードマップ（Phase 1–3 / 全14項目）",
-  "updated_at": "2026-12-04T10:50:00Z",
+  "updated_at": "2026-12-04T23:33:30Z",
   "byo_policy": "Strict BYO (Bring Your Own Data): zero copyrighted vocabulary, textbook sentences, or private word lists are included in this document. All specifications reference PWA source symbols, FSRS-5 equations, UI flows, and peer-reviewed cognitive science literature only.",
   "execution_order": [
     "Phase 1 (#1, #2, #3, #6, #9): FSRS-5の同日復習・検索努力・想起速度基準・試験前負荷分散・ファジングを先に確立する。",
@@ -50,9 +50,17 @@
     {
       "phase": 3,
       "name": "Phase 3: 転移・高確信誤答修正・精緻化・音読・生活リズム最適化",
-      "status": "pending",
+      "status": "completed",
       "description": "復習ごとの文脈バリエーション切替、高確信ミスのHypercorrection強調、Leech工房での1行自作連想促進、音読・シャドーイング促進、夜導入→睡眠→翌朝再テストの2分割ガイドと時間帯統計を実装する。",
-      "item_ids": [10, 11, 12, 13, 14]
+      "item_ids": [10, 11, 12, 13, 14],
+      "verification": {
+        "command": "python3 tests/run_e2e.py --tier all",
+        "result": "91 passed, 1 skipped (T4-08 optional external private files absent), 0 failed (total 92, 0 console/page errors)",
+        "tests": [
+          "tests/test_tier1_features.py::test_T1_54_phase3_learning_efficiency_improvements"
+        ],
+        "sw_cache_version": "systan-srs-shell-v12"
+      }
     }
   ],
   "items": [
@@ -410,10 +418,13 @@
       "priority": "enhancement",
       "category": "転移・多義語",
       "title": "文脈バリエーション（復習ごとに例文・コロケーション・AI4択文脈を切替）",
-      "status": "pending",
+      "status": "completed",
       "problem": "renderStudy や renderLoopFlashCard は常に単一の w.ph のみを表示し、buildStudyMcqForWord / buildMcqForWord もセッション共通カウンタの剰余で extPack.cloze を選ぶだけのため、同じ語を何度も同じ文脈・例文で覚えてしまい多義語や未知文脈への転移（transfer）が起きにくい。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
+        "getContextVariantsForWord",
+        "getContextVariantForWord",
+        "renderContextBoxHtml",
         "buildStudyMcqForWord",
         "buildMcqForWord",
         "renderStudy",
@@ -421,7 +432,7 @@
         "getLatestAiReviewForWord",
         "previewNext"
       ],
-      "implementation_spec": "1語に対して利用可能な複数文脈ソース（w.ph、extPack.cloze の一致問題文、aiReviews の check_phrase、w.pt のコロケーション例）を統合・重複排除するヘルパー（getContextVariantForWord）を追加する。カード状態に c.ctxIdx（または直近使用 clozeId 履歴）を保持し、previewNext での復習完了ごとにインデックスを進め（または前回と異なる clozeId を優先選択し）、表示カードや穴埋め・MCQ出題時に異なる例文・コロケーションへ順次ローテーションする（回答前ネタバレ防止マスクは全ソースに適用）。",
+      "implementation_spec": "1語に対して利用可能な複数文脈ソース（w.ph、extPack.cloze の一致問題文、aiReviews の check_phrase、w.pt のコロケーション例）を統合・重複排除するヘルパー（getContextVariantsForWord / getContextVariantForWord）および表示コンポーネント（renderContextBoxHtml）を追加する。カード状態に c.ctxIdx と直近使用 c.lastClozeId を保持し、previewNext の確定コミット時（advanceContext: true）ごとにインデックスを進め、表示カードや穴埋め・MCQ出題時に異なる例文・コロケーションへ順次ローテーション＋「🔀 別の文脈」手動切替を提供する（回答前 cloze / ja2en / mcq ネタバレ防止マスクは全ソースに適用）。",
       "acceptance_criteria": [
         "2件以上の文脈ソース（w.ph・複数 extPack.cloze・AI check_phrase 等）を持つ語を連続して復習・出題したとき、直前と異なる文脈・問題文が選択されること。",
         "回答前の ja2en / cloze / mcq で切り替えた文脈内に対象語がそのまま露出しないこと（ネタバレ防止マスク維持）。",
@@ -443,10 +454,11 @@
       "priority": "enhancement",
       "category": "誤答修正",
       "title": "高確信ミス（即答かつ不正解）の自動検出・Hypercorrection 強調フィードバック",
-      "status": "pending",
+      "status": "completed",
       "problem": "renderStudy の MCQ や renderLoopMcqCard の handleChoice は正解時のみ即答（isFast）を判定しており、即答時間内（ms <= th.fast）かつヒントなしで誤答した「高確信ミス（自信満々の誤り）」を区別していないため、強い修正インパクト（Hypercorrection 効果）を活かしたフィードバックやサマリー抽出ができていない。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
+        "isHypercorrectionError",
         "renderStudy",
         "submitGrade",
         "renderLoopMcqCard",
@@ -455,7 +467,7 @@
         "getLatThresholds",
         "recordLatency"
       ],
-      "implementation_spec": "MCQ では !isCorrect && timed && ms <= th.fast && !hintUsed（フラッシュカードではヒントなし・ms <= th.fast の高速開示直後に grade === 'x' を選択）を高確信ミス（hyperError = true）として自動判定する。検出時はフィードバック領域に高コントラストの Hypercorrection 強調カード（「⚡ 高確信ミス検出：思い込み修正ポイント」）を表示し、選んだ誤答と正解・trap解説を対比提示する。さらに loopState.sessionLogs および latLog に hyperError フラグを記録し、renderLoopSummary で高確信ミス語を優先再テスト対象として表示する。",
+      "implementation_spec": "isHypercorrectionError により MCQ では !isCorrect && timed && ms <= th.fast && !hintUsed（フラッシュカードではヒントなし・ms <= th.fast の高速開示直後に grade === 'x' を選択）を高確信ミス（hyperError = true）として自動判定する。検出時はフィードバック領域に高コントラストの Hypercorrection 強調カード（「⚡ 高確信ミス検出：思い込み修正ポイント」）を表示し、選んだ誤答と正解・trap解説を対比提示する。さらに loopState.sessionLogs および latLog に hyperError フラグを記録し、renderLoopSummary で高確信ミス語一覧と優先再テスト導線（#sumRetestHyperBtn）を提供する。",
       "acceptance_criteria": [
         "タイマーON・ヒント未使用かつ ms <= th.fast で MCQ を誤答したとき、フィードバック欄に Hypercorrection 強調UIと誤答/正解対比が表示されること。",
         "制限時間超過（ms > th.fast）やヒント使用後の誤答では高確信ミスとして誤判定されないこと。",
@@ -477,7 +489,7 @@
       "priority": "enhancement",
       "category": "精緻化",
       "title": "Leech語フック工房（Round 2）での1行自作連想・例文入力促進（生成効果）",
-      "status": "pending",
+      "status": "completed",
       "problem": "renderHookWorkshopCard（周回 Round 2）は3軸フック入力欄を用意しているものの、未入力のままでもワンクリックで「フック確認OK・次へ」を通過できてしまい、特に Leech 語に対して既成解説を読むだけの受動処理に留まりやすく生成効果（Generation Effect）を十分に引き出せていない。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
@@ -486,7 +498,7 @@
         "renderMergedHookPanelHtml",
         "openWordModal"
       ],
-      "implementation_spec": "renderHookWorkshopCard で対象語が Leech（または lapses >= 2 で userHooks と note が空）の場合に、1行自作連想・自分用短文の入力を促すプロンプト枠（語根ヒント・品詞ヒント付き、saveUserHook / c.note へ即座に保存）を強調表示する。自作メモが1文字も入っていない場合は主ボタンに「✏️ 1行連想を入れて次へ」を表示して入力欄へフォーカス誘導しつつ、学習者を足止めしないよう副ボタン「スキップして次へ」で明示通過も許容する。入力完了時は「✨ 自作フックで定着強化済み」の即時フィードバックを出す。",
+      "implementation_spec": "renderHookWorkshopCard（および openWordModal の Leech 用補助キュー）で対象語が Leech（または lapses >= 2 で userHooks と note が空）の場合に、1行自作連想・自分用短文の入力を促すプロンプト枠（語根ヒント・品詞ヒント付き、saveUserHook / c.note へ即座に保存）を強調表示する。自作メモが1文字も入っていない場合は主ボタンに「✏️ 1行連想を入れて次へ」を表示して入力欄へフォーカス誘導しつつ、学習者を足止めしないよう副ボタン「スキップして次へ」で明示通過も許容する。入力完了時は「✨ 自作フックで定着強化済み」の即時フィードバックを出す。",
       "acceptance_criteria": [
         "Round 2 フック工房で Leech 語かつ自作フック・メモが空のとき、1行自作連想プロンプトと入力誘導が表示されること。",
         "1行連想または例文を入力すると userHooks / note に自動保存され、主ボタンが通常の次進行状態に切り替わること。",
@@ -508,19 +520,22 @@
       "priority": "enhancement",
       "category": "多重符号化",
       "title": "単語＋動詞の型の音読・シャドーイング促進プロンプト（産出効果）",
-      "status": "pending",
+      "status": "completed",
       "problem": "speak による単発発音再生と autoAudioChk はあるが、学習者が「単語＋動詞の型（＋ミニフレーズ）」を実際に声に出して復唱・シャドーイングする明示プロンプトが存在せず、黙読に偏って産出効果（Production Effect）による記憶弁別性が活かされていない。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
         "speak",
+        "speakSequence",
+        "renderVocalPromptHtml",
         "renderStudy",
         "revealCard",
         "renderLoopFlashCard",
+        "renderLoopMcqCard",
         "renderPatternQuiz",
         "extractVerbSkeletons",
         "getPrimaryVerbPattern"
       ],
-      "implementation_spec": "設定（state.readAloudPrompt、正規化対応）でオン／オフ可能な「🗣 音読・シャドーイング促進プロンプト」を追加する。Study・Pattern Quiz・Loop の回答開示後（および ja2en / Round 3 完了後）に、extractVerbSkeletons(w) / getPrimaryVerbPattern(w) と w.ph の英語フレーズを組み合わせた1行音読フレーズと「🔊 手本に続いて音読」ボタン（単語→フレーズ順の音声再生＋任意の音読完了記録バッジ）を表示する。なお回答前の ja2en / free_recall / cloze / mcq では自動発音やテキスト表示による答え漏れを絶対に起こさない。",
+      "implementation_spec": "設定（state.vocalPrompt、normalizeStateObj 正規化・#vocalPromptChk / #loopVocalPromptChk 同期対応）でオン／オフ可能な「🗣 声に出して1回音読しよう」プロンプト（renderVocalPromptHtml）を追加する。Study・Pattern Quiz・Loop（Flashcard / MCQ）の回答開示後に、extractVerbSkeletons(w) / getPrimaryVerbPattern(w) と文脈英語フレーズを組み合わせた1行音読ガイドと「🔊 連続再生」ボタン（speakSequence による単語＋型→フレーズ順の音声再生）を表示する。なお回答前の ja2en / free_recall / cloze / mcq では自動発音（#autoAudioChk 準拠）やテキスト表示による答え漏れを絶対に起こさない。",
       "acceptance_criteria": [
         "回答開示後の画面で、単語＋動詞の型（存在時）＋フレーズの音読プロンプトとシャドーイング再生ボタンが表示され、設定でオン／オフ切替できること。",
         "回答前の ja2en / free_recall / cloze / mcq で音読プロンプトや自動音声が正解を事前ネタバレしないこと。",
@@ -542,11 +557,15 @@
       "priority": "enhancement",
       "category": "生活リズム",
       "title": "「夜の新規導入 → 睡眠 → 翌朝の再テスト」2分割セッション運用ガイド・時間帯統計",
-      "status": "pending",
+      "status": "completed",
       "problem": "recordDailyAnswer は日付単位の合計値（done / ok / tri / x / newWords）しか記録しておらず、夜導入した語を睡眠後に翌朝再テストする運用ガイドや、朝（morning）と夜（night）の学習量・即答率・睡眠を挟んだ再定着率の統計可視化が存在しない。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
+        "getDayPeriod",
+        "emptyByPeriod",
+        "ensureDailyPeriodShape",
         "recordDailyAnswer",
+        "getSleepConsolidationStats",
         "normalizeStateObj",
         "buildInitialState",
         "renderSchedule",
@@ -554,7 +573,7 @@
         "buildWikiSummaryMd",
         "buildQueue"
       ],
-      "implementation_spec": "recordDailyAnswer 内で現在時刻から時間帯区分（morning: 04:00–11:59、daytime: 12:00–17:59、night: 18:00–03:59）を判定し、state.daily[t].byPeriod（後方互換で normalizeStateObj で安全補完）へ回答数・即答数・新規導入語を記録する。さらに前日導入語（introducedOn === yesterdayStr）のうち翌朝再テスト済み・期限到来語を集計する getSleepConsolidationStats() を実装し、tab-schedule（および時間帯に応じた Study 待機ヒント）へ「🌙 夜の新規導入 → 💤 睡眠 → ☀️ 翌朝の再テスト」2分割セッションガイドカード、朝/昼/夜の正答・即答統計、および「☀️ 昨夜導入語を朝再テスト」ワンタップ起動ボタンを追加する。",
+      "implementation_spec": "recordDailyAnswer 内で現在時刻から時間帯区分（getDayPeriod: morning 04:00–11:59、daytime 12:00–17:59、night 18:00–03:59）を判定し、state.daily[t].byPeriod（後方互換で ensureDailyPeriodShape / normalizeStateObj で安全補完、undoBtn 取消にも対応）へ回答数・即答数・新規導入語を記録する。さらに前日導入語（introducedOn === yesterdayStr）のうち翌朝再テスト済み・期限到来語を集計する getSleepConsolidationStats() を実装し、tab-schedule（#sleepRoutineCard）および buildWikiSummaryMd へ「🌙 夜の新規導入 → 💤 睡眠 → ☀️ 翌朝の再テスト」2分割セッションガイド、朝/昼/夜の正答・即答統計、および「🌅 前日導入語を翌朝再テスト」ワンタップ起動ボタンを追加する。",
       "acceptance_criteria": [
         "recordDailyAnswer が既存の done / ok / tri / x / newWords 構造を壊さず state.daily[t].byPeriod.{morning,daytime,night} を記録し、古い state を normalizeStateObj で読み込んでもエラーにならないこと。",
         "tab-schedule に睡眠2分割セッションガイドと時間帯別統計（朝・昼・夜）が表示されること。",
