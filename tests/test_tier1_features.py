@@ -1509,3 +1509,73 @@ def test_T1_50_stasap_verb_pattern_front_and_notation(env: TestEnv) -> None:
         s.assert_no_errors()
 
 
+def test_T1_51_adaptive_applied_questions_progression(env: TestEnv) -> None:
+    """Adaptive applied questions progress from basic en2jp -> pat_cloze/cloze -> mcq -> free_recall based on FSRS reps & stability, with toggle and x-downgrade."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # Seed 4 due words with different familiarity levels in localStorage and reload
+        s.page.evaluate("""() => {
+            const raw = localStorage.getItem('systan_srs_state_v2');
+            const st = JSON.parse(raw);
+            const today = new Date().toISOString().slice(0, 10);
+            const keys = Object.keys(st.cards);
+            // Clear existing due cards so only our 4 test words are due
+            for (const k of keys) {
+                st.cards[k].due = '2099-12-31';
+                st.cards[k].dueTs = 0;
+            }
+            const [k1, k2, k3, k4] = keys;
+            st.cards[k1] = { st:'review', step:1, iv:1, fsrsS:1.2, fsrsD:5, reps:1, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
+            st.cards[k2] = { st:'review', step:2, iv:4, fsrsS:4.5, fsrsD:5, reps:2, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
+            st.cards[k3] = { st:'review', step:3, iv:8, fsrsS:8.5, fsrsD:5, reps:3, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
+            st.cards[k4] = { st:'review', step:3, iv:16, fsrsS:16.0, fsrsD:5, reps:4, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
+            st.adaptiveApplied = true;
+            localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+        }""")
+        s.page.reload()
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        # 1. Standby screen shows adaptive breakdown and toggle ON
+        chk = s.page.locator("#adaptiveAppliedChk")
+        assert chk.is_visible() and chk.is_checked(), "Adaptive applied checkbox should be visible and checked"
+        bd = s.page.locator('[data-testid="adaptive-breakdown"]')
+        assert bd.is_visible(), "Adaptive breakdown should be visible on standby"
+        bd_txt = bd.inner_text()
+        assert "基本" in bd_txt and "実戦4択" in bd_txt and "白紙記述" in bd_txt, f"Unexpected breakdown: {bd_txt}"
+
+        # 2. Toggle OFF -> all cards become basic (no adaptive breakdown applied badges other than 基本)
+        chk.uncheck()
+        bd_off_txt = s.page.locator('[data-testid="adaptive-breakdown"]').inner_text()
+        assert "実戦4択" not in bd_off_txt and "白紙記述" not in bd_off_txt, f"Expected only basic when toggled OFF: {bd_off_txt}"
+
+        # 3. Toggle back ON and start session
+        s.page.locator("#adaptiveAppliedChk").check()
+        s.page.locator("#startSessionBtn").click()
+
+        # Walk through the 4 cards and verify each mode works cleanly
+        seen_modes = []
+        for _ in range(4):
+            tier_badge = s.page.locator('[data-testid="adaptive-tier-badge"]')
+            if tier_badge.count() > 0:
+                seen_modes.append(tier_badge.first.inner_text().strip())
+            else:
+                seen_modes.append("basic")
+
+            if s.page.locator("#studyMcqChoicesGrid").count() > 0:
+                # MCQ card: click first choice, verify feedback, then grade Good
+                s.page.locator("#studyMcqChoicesGrid .mcq-btn").first.click()
+                s.page.locator("#studyMcqFeedback").wait_for(state="visible")
+                s.page.locator("#gradeOk").click()
+            else:
+                # Flashcard (basic, pat_cloze, cloze, or free_recall)
+                s.page.locator("#revealBtn").click()
+                s.page.locator("#answerArea").wait_for(state="visible")
+                s.page.locator("#gradeOk").click()
+
+        assert any("実戦4択" in m for m in seen_modes), f"Expected mcq mode in {seen_modes}"
+        assert any("白紙記述" in m for m in seen_modes), f"Expected free_recall mode in {seen_modes}"
+        s.assert_no_errors()
+
+
+
