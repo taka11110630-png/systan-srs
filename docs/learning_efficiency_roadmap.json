@@ -1,0 +1,545 @@
+{
+  "project": "systan-srs",
+  "title": "systan-srs 学習効率最適化ロードマップ（Phase 1–3 / 全14項目）",
+  "updated_at": "2026-12-04T09:58:00Z",
+  "byo_policy": "Strict BYO (Bring Your Own Data): zero copyrighted vocabulary, textbook sentences, or private word lists are included in this document. All specifications reference PWA source symbols, FSRS-5 equations, UI flows, and peer-reviewed cognitive science literature only.",
+  "execution_order": [
+    "Phase 1 (#1, #2, #3, #6, #9): FSRS-5の同日復習・検索努力・想起速度基準・試験前負荷分散・ファジングを先に確立する。",
+    "Phase 2 (#4, #5, #7, #8): Phase 1のtargetTimeSec・短期安定性・Reps抑制を前提に、産出検索強化・渋滞時Descending Retrievability・4択設計・Interleaving＆Leech統一退避を実装する。",
+    "Phase 3 (#10, #11, #12, #13, #14): Phase 2のLeech導線・4択フィードバック・時間帯計測を土台に、文脈バリエーション・Hypercorrection・生成効果・産出効果・睡眠2分割ガイドを追加する。"
+  ],
+  "phases": [
+    {
+      "phase": 1,
+      "name": "Phase 1: FSRS数理・検索努力・想起速度・試験前負荷分散の基盤修正",
+      "status": "completed",
+      "description": "同日復習の短期安定性式導入とセッション内重複reps抑制、自動ヒント初期値OFF化、形式別targetTimeSec最適化、試験2〜5日前ウィンドウ分散、±5%ファジングを実装する。",
+      "item_ids": [1, 2, 3, 6, 9],
+      "verification": {
+        "command": "python3 tests/run_e2e.py --tier all",
+        "result": "89 passed, 1 skipped (optional external private pack T4_08 absent), 0 failed",
+        "tests": [
+          "tests/test_tier1_features.py::test_T1_52_phase1_learning_efficiency_improvements",
+          "tests/test_tier2_boundaries.py::test_T2_19_progressive_auto_hints_across_study_and_pquiz"
+        ],
+        "sw_cache_version": "systan-srs-shell-v10"
+      }
+    },
+    {
+      "phase": 2,
+      "name": "Phase 2: 産出検索強化・渋滞耐性・4択設計・干渉＆難語運用",
+      "status": "pending",
+      "description": "白紙記述の任意タイピング照合とreps>=2早期移行・en2jp α分離、バックログ時の想起確率降順切替、4択訳の回答前非表示＆周回MCQ再テスト、tab-studyのInterleaving＆Leech統一退避を実装する。",
+      "item_ids": [4, 5, 7, 8]
+    },
+    {
+      "phase": 3,
+      "name": "Phase 3: 転移・高確信誤答修正・精緻化・音読・生活リズム最適化",
+      "status": "pending",
+      "description": "復習ごとの文脈バリエーション切替、高確信ミスのHypercorrection強調、Leech工房での1行自作連想促進、音読・シャドーイング促進、夜導入→睡眠→翌朝再テストの2分割ガイドと時間帯統計を実装する。",
+      "item_ids": [10, 11, 12, 13, 14]
+    }
+  ],
+  "items": [
+    {
+      "id": 1,
+      "phase": 1,
+      "priority": "high",
+      "category": "SRS数理",
+      "title": "FSRS-5 同日復習（短期安定性式 w[17], w[18]）実装＆セッション内重複 reps 抑制",
+      "status": "completed",
+      "problem": "index.html の FSRS_W 配列（全19パラメータ w[0]..w[18]）には FSRS_W[17] と FSRS_W[18] が定義されているが previewNext で一切参照されていない。同日再テストや周回モード（renderLoopFlashCard / renderLoopMcqCard）の4周スパイラルで同一語を再評価すると、elapsedDays ≈ 0 → retrievability ≈ 1 → inc ≈ 0 となり安定性 S が短期公式どおりに更新されない一方、reps の二重加算と fsrsD の同日ドリフトが発生する。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "FSRS_W",
+        "previewNext",
+        "renderLoopFlashCard",
+        "renderLoopMcqCard"
+      ],
+      "implementation_spec": "previewNext 内で const isSameDay = !wasNew && sBefore > 0 && Boolean(c.lastReviewTs) && elapsedDays < 1; を判定する。isSameDay が真のときは、(1) 難易度 dNext = dBefore に据え置いて同日内の難易度ドリフトを防止し、(2) grade === 'x' では sForget = Math.max(0.1, +Math.min(sBefore, sBefore * Math.exp(FSRS_W[17] * (1 - 3 + FSRS_W[18]))).toFixed(3)) を適用し（長期忘却時も目標記憶率 r ではなく経過時間に基づく retrievability を用い Math.min(sBefore, sForgetRaw) で上振れを抑止）、(3) 正解系評価では短期安定性式 sAfter = sBefore * Math.exp(FSRS_W[17] * (g - 3 + FSRS_W[18])) を適用してからモード係数 alpha による deltaS 補正と ivDays 算出を行う。また opts.sameSessionRepeat を新設し、真のときは reps を (c.reps || 0) のまま維持する。renderLoopFlashCard（プレビューおよび submitFlashGrade）と renderLoopMcqCard（handleChoice）から sameSessionRepeat: loopState.sessionLogs.some(l => l.wid === w.id) を渡す。あわせて sw.js の CACHE_NAME を更新する。",
+      "acceptance_criteria": [
+        "非新規カードかつ lastReviewTs から1日未満の再評価で FSRS_W[17]・FSRS_W[18] を用いた S' = S * exp(w[17] * (G - 3 + w[18])) が適用され、fsrsD === dBefore が維持されること。",
+        "grade === 'x' のとき長期忘却式が経過 retrievability を参照し、かつ同日・長期ともに fsrsS が sBefore を上回らず下限 0.1 以上となること。",
+        "周回スパイラルの同一セッション内で同一 wid を Round 3 や Round 4 で再評価しても card.reps が重複インクリメントされないこと。",
+        "elapsedDays >= 1 の通常復習では従来の FSRS-5 長期安定性・難易度更新式がそのまま動作すること。"
+      ],
+      "citations": [
+        {
+          "authors": "Open Spaced Repetition",
+          "year": 2024,
+          "title": "The Algorithm (FSRS-5)",
+          "venue": "GitHub Wiki",
+          "url": "https://github.com/open-spaced-repetition/fsrs4anki/wiki/The-Algorithm"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "phase": 1,
+      "priority": "high",
+      "category": "検索努力",
+      "title": "自動ヒントのデフォルトを OFF（手動要求のみ）へ変更＋12秒オプション追加",
+      "status": "completed",
+      "problem": "normalizeStateObj・getAutoHintCfg・bindAutoHintControl・renderAutoHintControlHtml が autoHint の初期値を { enabled: true, intervalSec: 3 } に設定しており（buildInitialState には autoHint 定義自体が欠落）、待機画面を変えずに開始すると3秒ごとに段階ヒントが自動開示されて検索努力（retrieval effort）を阻害し、masteredFreeRecall（hintsUsed === 0 条件）の達成や周回モードでの即答判定（自動Hard降格）を妨げている。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "buildInitialState",
+        "normalizeStateObj",
+        "getAutoHintCfg",
+        "bindAutoHintControl",
+        "renderAutoHintControlHtml"
+      ],
+      "implementation_spec": "buildInitialState の戻り値オブジェクトに autoHint: { enabled: false, intervalSec: 5 } を追加する。normalizeStateObj では s.autoHint が未設定または不正な場合のフォールバックを { enabled: false, intervalSec: 5 } に変更し、既存の boolean 値がある場合は保持、intervalSec は 1〜30 の範囲外なら 5 に正規化する。getAutoHintCfg と bindAutoHintControl のフォールバックも { enabled: false, intervalSec: 5 } / Number(v) || 5 に統一する。renderAutoHintControlHtml では <option value=\"off\">OFF（手動のみ・推奨）</option> を先頭かつデフォルト選択にし、続けて 3（3秒ごと）、5（5秒ごと）、8（8秒ごと）、12（12秒ごと）の選択肢を並べる。あわせて sw.js の CACHE_NAME を更新する。",
+      "acceptance_criteria": [
+        "buildInitialState() および normalizeStateObj({}) 実行後の state.autoHint が { enabled: false, intervalSec: 5 } であること。",
+        "待機画面（Study / Pattern Quiz / Loop）の自動ヒント <select> で「OFF（手動のみ・推奨）」が先頭・初期選択となり、3 / 5 / 8 / 12 秒の各オプションが選択できること。",
+        "初期設定のままカードを表示しても時間経過でヒントステップが自動進行せず、クリックまたはショートカット（H / E）による手動要求時のみ開示されること。",
+        "12秒オプションを選択して再読込しても normalizeStateObj 経由で { enabled: true, intervalSec: 12 } が復元されること。"
+      ],
+      "citations": [
+        {
+          "authors": "Pyc, M. A., & Rawson, K. A.",
+          "year": 2009,
+          "title": "Testing the retrieval effort hypothesis: Does greater difficulty correctly recalling information lead to higher levels of memory?",
+          "venue": "Journal of Memory and Language, 60(4), 437–447",
+          "url": "https://eric.ed.gov/?id=EJ834321"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "phase": 1,
+      "priority": "high",
+      "category": "想起速度",
+      "title": "形式別 targetTimeSec 最適化（en2jp: 2.5s / cloze・pat_cloze: 5.0s / mcq・free_recall: 8.0s）＆速度バー連動",
+      "status": "completed",
+      "problem": "recommendFsrsRating のデフォルトと renderStudy・revealCard・submitGrade の呼び出しが targetTimeSec = 15 をハードコードし、renderPatternQuiz / renderLoopFlashCard / renderLoopMcqCard は targetTimeSec を渡していない。そのため en2jp で 12.0秒かかっても Easy（「即答！」）が推奨され、2秒自動化基準と矛盾する。さらに startLatency は全形式で固定 4000ms スケールを描画し、renderLoopFlashCard の loopStudyMode 判定が loopState.round === 3 依存のため単発フォーカス ja2en が free_recall 扱いにならない。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "getStudyTargetTimeSec",
+        "recommendFsrsRating",
+        "startLatency",
+        "renderStudy",
+        "revealCard",
+        "submitGrade",
+        "renderPatternQuiz",
+        "renderLoopFlashCard",
+        "renderLoopMcqCard"
+      ],
+      "implementation_spec": "recommendFsrsRating の直前に getStudyTargetTimeSec(cardMode) を追加する（en2jp/en2ja は getLatThresholds('en2ja').fast/1000/0.8 で既定 2.5s・下限 1.5s、pat_cloze/cloze は 5.0s、mcq/multiple_choice は getLatThresholds('mcq').pass/1000 で既定 8.0s・下限 4.0s、free_recall/ja2en は 8.0s、その他 fill_in_blank 相当は 5.0s）。recommendFsrsRating の既定 targetTimeSec を 15 から 2.5 に変更する。startLatency は現在カードの getStudyTargetTimeSec(sessionQueue[sessionIndex]?.cardMode || 'en2jp') から greenMs = targetSec * 0.8 * 1000、redMs = targetSec * 1.5 * 1000 を計算してバー幅と色（ok/tri/x）を動的スケールする。renderStudy（4ボタンプレビューおよび MCQ ハンドラ）、revealCard、submitGrade、renderPatternQuiz（プレビューおよび doGrade に 'pat_cloze'）、renderLoopFlashCard（プレビューおよび submitFlashGrade、さらに loopStudyMode を fmt === 'ja2en' ? 'free_recall' : fmt === 'mcq' ? 'multiple_choice' : 'fill_in_blank' に修正）、renderLoopMcqCard（handleChoice に 'mcq'）すべてへ getStudyTargetTimeSec を渡す。sw.js の CACHE_NAME も更新する。",
+      "acceptance_criteria": [
+        "初期閾値下での getStudyTargetTimeSec が en2jp/en2ja で 2.5、cloze/pat_cloze/fill_in_blank で 5.0、mcq/multiple_choice/free_recall/ja2en で 8.0 を返し、latThresholds カスタマイズに追従すること。",
+        "en2jp モードで応答時間が 1.8s なら easy、3.0s なら ok、4.0s なら tri が推奨され、12.0s で Easy 推奨にならないこと。",
+        "Study の startLatency 速度バーが cardMode に応じて redMs = targetSec * 1500 で幅と色閾値を動的に切り替えること。",
+        "周回モードの単発フォーカス ja2en でも mode: 'free_recall' と targetTimeSec: 8.0 が previewNext に渡され、ヒントなし・目標時間内クリアで masteredFreeRecall が成立すること。"
+      ],
+      "citations": [
+        {
+          "authors": "Mettler, E., Massey, C. M., & Kellman, P. J.",
+          "year": 2016,
+          "title": "A comparison of adaptive and fixed schedules of practice",
+          "venue": "Journal of Experimental Psychology: General, 145(7), 897–917",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6028005/"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "phase": 2,
+      "priority": "high",
+      "category": "産出検索",
+      "title": "白紙記述（free_recall / pat_cloze）の任意タイピング入力・自動照合追加、reps >= 2 からの早期産出移行、en2jp の FSRS_MODE_ALPHA 分離引下げ",
+      "status": "pending",
+      "problem": "現状の free_recall・pat_cloze・周回 ja2en にはテキスト入力欄がなく、心内想起（covert retrieval）のみで自己採点するためスペルや前置詞・型の取りこぼしを客観検証できない。また selectAdaptiveCardMode は free_recall 移行に reps >= 4 && s >= 14 を要求し、en2jp も FSRS_MODE_ALPHA.fill_in_blank (0.85) を共有しているため受動再認だけで長期安定性が過大評価される。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "FSRS_MODE_ALPHA",
+        "selectAdaptiveCardMode",
+        "previewNext",
+        "renderStudy",
+        "revealCard",
+        "submitGrade",
+        "renderLoopFlashCard",
+        "extractVerbSkeletons",
+        "getPrimaryVerbPattern",
+        "isTypingOrModalOpen"
+      ],
+      "implementation_spec": "1) FSRS_MODE_ALPHA に受動再認用の recognition（または en2jp: 0.65）を新設し、fill_in_blank (0.85: cloze/pat_cloze)、multiple_choice (0.6)、free_recall (1.2) と分離して、renderStudy / submitGrade / renderLoopFlashCard の en2jp 評価では低い受動再認係数を渡す。2) selectAdaptiveCardMode を調整し、reps >= 2（かつ非 relearning）の段階から早期に pat_cloze / cloze（さらに reps >= 3 または所定安定性で free_recall）へ移行させる。3) free_recall・pat_cloze・周回 ja2en カード表面に任意入力欄（studyRecallInput / lfRecallInput）を追加し、未入力なら従来どおり Space/クリックで即座に答えを開けられ、入力して Enter を押した場合は大文字小文字・前後空白・記号を正規化して正解語や extractVerbSkeletons(w) / getPrimaryVerbPattern(w) と自動照合し、答え表示時に一致・差分フィードバックと推奨評価を提示する（isTypingOrModalOpen が入力欄内の Enter 確定を妨げないよう制御）。",
+      "acceptance_criteria": [
+        "同一安定性のカードに Good 評価を与えた場合、en2jp（recognition α <= 0.7）の fsrsS 増加幅が pat_cloze/cloze（0.85）および free_recall（1.2）より小さいこと。",
+        "adaptiveApplied 有効時、reps === 2 の正常カードが en2jp に留まらず pat_cloze / cloze 等の産出・穴埋め形式へ移行すること。",
+        "free_recall / pat_cloze / 周回 ja2en で正解テキストを入力して Enter すると答えが開示され一致判定バッジが表示され、誤入力時は差分が強調される一方、空欄のまま Space/答えを見るを押せば従来どおり心内想起フローも使えること。"
+      ],
+      "citations": [
+        {
+          "authors": "Karpicke, J. D., & Roediger, H. L.",
+          "year": 2008,
+          "title": "The critical importance of retrieval for learning",
+          "venue": "Science, 319(5865), 966–968",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/18276894/"
+        },
+        {
+          "authors": "Webb, S.",
+          "year": 2005,
+          "title": "Receptive and productive vocabulary learning: The effects of reading and writing on word knowledge",
+          "venue": "Studies in Second Language Acquisition, 27(1), 33–52",
+          "url": "https://www.cambridge.org/core/journals/studies-in-second-language-acquisition/article/receptive-and-productive-vocabulary-learning-the-effects-of-reading-and-writing-on-word-knowledge/DDF362AE7B13D1949B1CD591DA2F3414"
+        },
+        {
+          "authors": "Sundqvist, M. L., Mäntylä, T., & Jönsson, F. U.",
+          "year": 2017,
+          "title": "Assessing Boundary Conditions of the Testing Effect: On the Relative Efficacy of Covert vs. Overt Retrieval",
+          "venue": "Frontiers in Psychology, 8, 1018 (discussing Putnam & Roediger, 2013; cf. Tauber et al., 2018)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5478738/"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "phase": 2,
+      "priority": "medium",
+      "category": "渋滞耐性",
+      "title": "バックログ時（totalDueCount > 80）の出題順を Descending Retrievability（想起確率降順）へ自動切替",
+      "status": "pending",
+      "problem": "getDueItems(limit = 80) は常に overdueRatio 降順（最も期限超過が大きい＝想起確率が低い語が先頭）でソートして上位80語を切り出す。そのため未消化バックログが80語を超えると、忘れかけた難語に時間を奪われて残りカードが連鎖的に期限切れになる。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "getTotalDueCount",
+        "getDueItems",
+        "buildQueue",
+        "renderStats",
+        "renderStudy"
+      ],
+      "implementation_spec": "カードの現在想起確率 R = Math.pow(1 + (19 / 81) * (elapsedDays / Math.max(0.1, s)), -0.5) を算出するヘルパー（computeCardRetrievability）を追加する（elapsedDays は lastReviewTs 優先、未設定時は due と iv から推定）。getDueItems(limit = 80) 内で期限到来カード総数が 80 を超える場合（totalDueCount > 80）、ソート順を自動的に Descending Retrievability（retrievability 降順：最も思い出せそうな語を先に片付けてキューを圧縮、同率時は lapses 昇順または iv 昇順）へ切り替える。totalDueCount <= 80 の通常時は既存の overdueRatio 降順を維持する。renderStats（statDueSub）および Study 待機画面にバックログ救済モード稼働中の表示を出す。",
+      "acceptance_criteria": [
+        "期限到来カードが80語以下のときは従来の overdueRatio 降順で getDueItems が返されること。",
+        "期限到来カードが81語以上（totalDueCount > 80）のとき、getDueItems(80) が retrievability の高い順（非増加順）で80語を抽出すること。",
+        "バックログ状態で renderStats の #statDueSub および待機画面に Descending Retrievability（想起確率降順）切替中の案内が表示されること。"
+      ],
+      "citations": [
+        {
+          "authors": "Anki / FSRS Contributors",
+          "year": 2024,
+          "title": "Make descending retrievability the default sort order (Anki Issue #3460)",
+          "venue": "GitHub",
+          "url": "https://github.com/ankitects/anki/issues/3460"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "phase": 1,
+      "priority": "medium",
+      "category": "試験対策",
+      "title": "試験日キャップを試験2〜5日前ウィンドウへ負荷分散＆試験当日の iv=0 無限ループ解消",
+      "status": "completed",
+      "problem": "previewNext の旧試験日キャップは ivDays > daysToExam の全カードをそのまま daysToExam に切り詰めるため、試験直前に成熟カードが試験当日1日に一極集中し、さらに試験当日（daysToExam === 0）には iv = 0（due = todayStr(0)）を返して同日無限ループを引き起こしていた。また旧 getDaysUntilExam() は \"T23:59:59\" と Math.ceil の併用により時刻次第で暦日と1日ズレる問題があった。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "distributeBeforeExam",
+        "previewNext",
+        "getDaysUntilExam",
+        "dateDiffDays"
+      ],
+      "implementation_spec": "getDaysUntilExam() を new Date(fs.examDate + 'T00:00:00') 検証＋暦日ベースの dateDiffDays(fs.examDate, todayStr(0)) へ修正し、時刻に依存せず todayStr(0) で 0、todayStr(20) で 20 を厳密返却する。applyFsrsFuzz の直後に distributeBeforeExam(ivDays, daysToExam, cardId = '') を追加する。daysToExam が null/undefined なら ivDays をそのまま返し、daysToExam <= 0 なら Math.max(1, ivDays) を返す（iv=0 防止）。ivDays < daysToExam なら調整不要として ivDays を返し、daysToExam <= 2 なら 1 を返す。daysToExam >= 3 かつ ivDays >= daysToExam の場合はウィンドウ [winStart = Math.max(1, daysToExam - 5) .. winEnd = Math.max(winStart, daysToExam - 2)] の各日について state.cards 内の非新規カードの scheduled due 件数を集計し（cardId 自身は除外）、最小負荷日を選択する（同数時は cardId ハッシュで決定的にタイブレーク、cardId 空時はランダム）。previewNext の旧キャップ処理を ivDays = distributeBeforeExam(ivDays, getDaysUntilExam(), opts.cardId || '') に置き換える。sw.js の CACHE_NAME も更新する。",
+      "acceptance_criteria": [
+        "getDaysUntilExam() が時刻に依存せず試験当日に 0、N 日後に N を厳密に返すこと。",
+        "試験当日（daysToExam === 0）および試験後（daysToExam < 0）に previewNext を実行しても iv が 0 にならず常に 1 以上となること。",
+        "daysToExam === 10 かつ算出間隔 ivDays >= 10 の場合、返却される iv が 5〜8 日（試験2〜5日前ウィンドウ）の範囲に分散されること。",
+        "ウィンドウ内の特定日に予定が偏っている場合、最小件数の日が選ばれ、同数時は cardId により決定的かつ均等に分散されること。",
+        "daysToExam が 1 または 2 で ivDays >= daysToExam の場合、iv === 1 が返ること。"
+      ],
+      "citations": [
+        {
+          "authors": "Cepeda, N. J., Vul, E., Rohrer, D., Wixted, J. T., & Pashler, H.",
+          "year": 2008,
+          "title": "Spacing effects in learning: A temporal ridgeline of optimal retention",
+          "venue": "Psychological Science, 19(11), 1095–1102",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/19076480/"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "phase": 2,
+      "priority": "medium",
+      "category": "4択設計",
+      "title": "4択問題の日本語訳を回答前非表示（ヒント／回答後表示）化＋周回MCQ誤答時のセッション内再テストキュー追加",
+      "status": "pending",
+      "problem": "renderStudy（cardMode === 'mcq'）と renderLoopMcqCard が回答前から問題文直下に日本語訳（mcq.ja）を表示しており、英語文脈や語法パターンを読まずに訳語一致で解けてしまう。また Study や Loop フラッシュカードには誤答時のセッション内遅延再テスト（splice）がある一方、renderLoopMcqCard の handleChoice には誤答再テストがなく誤った誘惑選択肢の記憶干渉（negative testing effect）をその場で上書きできない。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "renderStudy",
+        "renderLoopMcqCard",
+        "buildThreeStepHints",
+        "renderStepHintsSectionHtml"
+      ],
+      "implementation_spec": "1) renderStudy（MCQ分岐）と renderLoopMcqCard において、選択肢クリック前（!cardRevealed / !deckEntry.answered）は .mcq-stem-ja を自動表示しないようにし、回答後フィードバック領域（studyMcqFeedback / mcqFeedbackArea）内に訳・解説・罠・見出し語をまとめて表示する。必要に応じて回答前ヒントとして手動ボタンまたは段階ヒント末尾で訳を参照可能にし、使用時は hintUsed として扱う。2) renderLoopMcqCard の handleChoice で !isCorrect の場合、元の deckEntry の answered ガード（B2対策）を壊さないよう新規の未回答リトライエントリ（{ wid: w.id, fmt: 'mcq', clozeItem: deckEntry.clozeItem || null, isRetry: true }）を loopState.deck の数問先（例: idx + 4）へ挿入しトースト通知する（同一 wid の無限ループを防ぐため1セッションあたりの再キュー回数上限を設ける）。再テスト回答時は Phase 1 #1 の sameSessionRepeat が働き reps 重複加算も防がれる。",
+      "acceptance_criteria": [
+        "Study の MCQ および Loop の MCQ において、選択肢を選ぶ前の画面上に mcq.ja の日本語訳が表示されないこと。",
+        "選択肢を選んだ直後のフィードバック領域に日本語訳・1行解説・注意点・正解語が表示されること。",
+        "renderLoopMcqCard で不正解選択肢を選んだ際、同じセッションの後の位置に未回答の MCQ 再テストエントリが追加され、B2 の重複採点ガードに干渉せず再解答できること。",
+        "再テストを再度間違えてもセッション内リトライ上限により無限キュー化しないこと。"
+      ],
+      "citations": [
+        {
+          "authors": "Roediger, H. L., & Marsh, E. J.",
+          "year": 2005,
+          "title": "The positive and negative consequences of multiple-choice testing",
+          "venue": "Journal of Experimental Psychology: Learning, Memory, and Cognition, 31(5), 1155–1159",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/16248758/"
+        },
+        {
+          "authors": "Butler, A. C., & Roediger, H. L.",
+          "year": 2008,
+          "title": "Feedback enhances the positive effects and reduces the negative effects of multiple-choice testing",
+          "venue": "Memory & Cognition, 36(3), 604–616",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/18491500/"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "phase": 2,
+      "priority": "medium",
+      "category": "干渉・難語",
+      "title": "tab-study（auto/patterns/weak）への interleaveWords 適用、類義語比較の既習後弁別フェーズ推奨化、Leech 閾値統一（3回or4回）＋自動退避＆フック工房誘導",
+      "status": "pending",
+      "problem": "1) buildQueue（auto / patterns / weak）が interleaveWords を使わず番号・優先度順のまま並べるため類似型・同一意味グループ語が連続しやすい。2) Study 待機画面が「先に意味グループ＆型を見る」を新規学習前にも推奨しており意味クラスター干渉を招きうる。3) Leech 判定が renderStudy / renderWordList（lapses >= 4）と renderSchedule / selectLoopCandidates / renderLoopControlsUI（lapses >= 3）で分裂しており、自動退避（通常キューからの隔離）や記憶フック工房への直接誘導がない。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "interleaveWords",
+        "buildQueue",
+        "getDueItems",
+        "getTotalDueCount",
+        "renderStudy",
+        "submitGrade",
+        "renderSynonyms",
+        "renderSchedule",
+        "renderWordList",
+        "selectLoopCandidates",
+        "renderLoopControlsUI",
+        "openWordModal"
+      ],
+      "implementation_spec": "1) buildQueue の auto・patterns・weak モードで生成キューへ interleaveWords を適用し（auto は getDueItems で抽出した最大80語に対し各カードの adaptive cardMode 情報を保持したまま交差配列）、同一動詞型や同一意味グループの連続出題を避ける。2) Study 待機画面・完了画面と tab-synonyms の文言・導線を見直し、未習段階での意味グループまとめ暗記ではなく「初回学習後の混同弁別フェーズ」として比較演習を推奨（既習/弱点語を含むグループの強調フィルタを追加）。3) 単一定数 LEECH_THRESHOLD（例: 4 または 3、全箇所統一）を導入し、renderStudy・renderSchedule・renderWordList・selectLoopCandidates・UI ラベルの閾値を統一する。さらに lapses >= LEECH_THRESHOLD 到達時にカードを自動退避（c.leechSuspended = true、通常 getDueItems / getTotalDueCount から除外）して通知し、Schedule/Study/Explorer からワンタップで周回 Round 2（fmt: 'workshop'）へ誘導し、フック作成や手動復帰で解除できる導線を実装する。",
+      "acceptance_criteria": [
+        "buildQueue('auto')・buildQueue('patterns')・buildQueue('weak') が interleaveWords を経由し、可能な限り同一意味グループ・同一動詞型の連続出題を避けること。",
+        "tab-study 待機画面および tab-synonyms の UI 導線が「既習後の弁別フェーズ」として位置づけられていること。",
+        "Leech 判定閾値が単一定数 LEECH_THRESHOLD に統一され、tab-study・tab-schedule・tab-explorer・tab-loop 間で回数の不整合がないこと。",
+        "LEECH_THRESHOLD 到達時にカードが自動退避されて通常復習キューを詰まらせず、UI から周回フック工房（workshop）へ直接遷移して復帰できること。"
+      ],
+      "citations": [
+        {
+          "authors": "Brunmair, M., & Richter, T.",
+          "year": 2019,
+          "title": "Similarity matters: A meta-analysis of interleaved learning and its moderators",
+          "venue": "Psychological Bulletin, 145(11), 1029–1052",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/31556629/"
+        },
+        {
+          "authors": "Tinkham, T.",
+          "year": 1993,
+          "title": "The effect of semantic clustering on the learning of second language vocabulary",
+          "venue": "System, 21(3), 371–380",
+          "url": "https://eric.ed.gov/?id=EJ472775"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "phase": 1,
+      "priority": "enhancement",
+      "category": "負荷分散",
+      "title": "FSRS 復習間隔への ±5% ファジング導入（確定保存時のみ適用、ボタン表示は安定維持）",
+      "status": "completed",
+      "problem": "fsrsIntervalFromStability が完全に決定論的な整数間隔を返すため、同日に導入・正解した50語バッチのカードが将来の同じ日に一斉集中しやすく、日ごとの復習量スパイクや出題順序の手がかり固定化を招いている。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "applyFsrsFuzz",
+        "fsrsIntervalFromStability",
+        "previewNext"
+      ],
+      "implementation_spec": "fsrsIntervalFromStability の直後に applyFsrsFuzz(ivDays) を追加する。base = Math.max(1, Math.round(ivDays)) とし、base <= 2 はファズなし（base を返却）、base === 3 は ±1日（2〜4日）、base >= 4 は delta = Math.max(1, Math.round(base * 0.05)) とし [Math.max(2, base - delta), base + delta] の範囲でランダム化する。previewNext 内では opts.applyFuzz が真のときのみ distributeBeforeExam の前に ivDays = applyFsrsFuzz(ivDays) を適用する。評価ボタンのプレビュー表示（renderStudy / renderPatternQuiz / renderLoopFlashCard）では applyFuzz を渡さず安定した日数を表示し、実際の確定保存箇所（submitGrade / renderPatternQuiz の doGrade / renderLoopFlashCard の submitFlashGrade / renderLoopMcqCard の handleChoice）でのみ applyFuzz: true と cardId を渡す。sw.js の CACHE_NAME も更新する。",
+      "acceptance_criteria": [
+        "applyFsrsFuzz が 1〜2日では無変更、3日では [2, 4]、4日以上（例: 40日）では ±5%（[38, 42]）の範囲を返すこと。",
+        "opts.applyFuzz を指定しない previewNext 呼び出し（評価ボタン上の「→ N日後」表示）は再描画のたびに数値がブレないこと。",
+        "実際の評価確定パス（Study / Pattern Quiz / Loop Flash / Loop MCQ）では applyFuzz: true が渡され、確定後の間隔が試験日ウィンドウ制約（distributeBeforeExam）も守りつつ分散されること。"
+      ],
+      "citations": [
+        {
+          "authors": "Anki Manual",
+          "year": 2024,
+          "title": "Studying - Fuzz Factor",
+          "venue": "Anki Documentation",
+          "url": "https://docs.ankiweb.net/manual/studying"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "phase": 3,
+      "priority": "enhancement",
+      "category": "転移・多義語",
+      "title": "文脈バリエーション（復習ごとに例文・コロケーション・AI4択文脈を切替）",
+      "status": "pending",
+      "problem": "renderStudy や renderLoopFlashCard は常に単一の w.ph のみを表示し、buildStudyMcqForWord / buildMcqForWord もセッション共通カウンタの剰余で extPack.cloze を選ぶだけのため、同じ語を何度も同じ文脈・例文で覚えてしまい多義語や未知文脈への転移（transfer）が起きにくい。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "buildStudyMcqForWord",
+        "buildMcqForWord",
+        "renderStudy",
+        "renderLoopFlashCard",
+        "getLatestAiReviewForWord",
+        "previewNext"
+      ],
+      "implementation_spec": "1語に対して利用可能な複数文脈ソース（w.ph、extPack.cloze の一致問題文、aiReviews の check_phrase、w.pt のコロケーション例）を統合・重複排除するヘルパー（getContextVariantForWord）を追加する。カード状態に c.ctxIdx（または直近使用 clozeId 履歴）を保持し、previewNext での復習完了ごとにインデックスを進め（または前回と異なる clozeId を優先選択し）、表示カードや穴埋め・MCQ出題時に異なる例文・コロケーションへ順次ローテーションする（回答前ネタバレ防止マスクは全ソースに適用）。",
+      "acceptance_criteria": [
+        "2件以上の文脈ソース（w.ph・複数 extPack.cloze・AI check_phrase 等）を持つ語を連続して復習・出題したとき、直前と異なる文脈・問題文が選択されること。",
+        "回答前の ja2en / cloze / mcq で切り替えた文脈内に対象語がそのまま露出しないこと（ネタバレ防止マスク維持）。",
+        "extPack や aiReviews が未取込の語でも w.ph / w.pt へ安全にフォールバックすること。"
+      ],
+      "citations": [
+        {
+          "authors": "Bolger, D. J., Balass, M., Landen, E., & Perfetti, C. A.",
+          "year": 2008,
+          "title": "Context variation and definitions in learning the meanings of words",
+          "venue": "Discourse Processes, 45(2), 122–159",
+          "url": "https://www.tandfonline.com/doi/abs/10.1080/01638530701792826"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "phase": 3,
+      "priority": "enhancement",
+      "category": "誤答修正",
+      "title": "高確信ミス（即答かつ不正解）の自動検出・Hypercorrection 強調フィードバック",
+      "status": "pending",
+      "problem": "renderStudy の MCQ や renderLoopMcqCard の handleChoice は正解時のみ即答（isFast）を判定しており、即答時間内（ms <= th.fast）かつヒントなしで誤答した「高確信ミス（自信満々の誤り）」を区別していないため、強い修正インパクト（Hypercorrection 効果）を活かしたフィードバックやサマリー抽出ができていない。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "renderStudy",
+        "submitGrade",
+        "renderLoopMcqCard",
+        "renderLoopFlashCard",
+        "renderLoopSummary",
+        "getLatThresholds",
+        "recordLatency"
+      ],
+      "implementation_spec": "MCQ では !isCorrect && timed && ms <= th.fast && !hintUsed（フラッシュカードではヒントなし・ms <= th.fast の高速開示直後に grade === 'x' を選択）を高確信ミス（hyperError = true）として自動判定する。検出時はフィードバック領域に高コントラストの Hypercorrection 強調カード（「⚡ 高確信ミス検出：思い込み修正ポイント」）を表示し、選んだ誤答と正解・trap解説を対比提示する。さらに loopState.sessionLogs および latLog に hyperError フラグを記録し、renderLoopSummary で高確信ミス語を優先再テスト対象として表示する。",
+      "acceptance_criteria": [
+        "タイマーON・ヒント未使用かつ ms <= th.fast で MCQ を誤答したとき、フィードバック欄に Hypercorrection 強調UIと誤答/正解対比が表示されること。",
+        "制限時間超過（ms > th.fast）やヒント使用後の誤答では高確信ミスとして誤判定されないこと。",
+        "周回サマリー（renderLoopSummary）で hyperError 履歴が確認でき、再テスト導線に含められること。"
+      ],
+      "citations": [
+        {
+          "authors": "Butterfield, B., & Metcalfe, J.",
+          "year": 2001,
+          "title": "Errors committed with high confidence are hypercorrected",
+          "venue": "Journal of Experimental Psychology: Learning, Memory, and Cognition, 27(6), 1491–1494",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/11713883/"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "phase": 3,
+      "priority": "enhancement",
+      "category": "精緻化",
+      "title": "Leech語フック工房（Round 2）での1行自作連想・例文入力促進（生成効果）",
+      "status": "pending",
+      "problem": "renderHookWorkshopCard（周回 Round 2）は3軸フック入力欄を用意しているものの、未入力のままでもワンクリックで「フック確認OK・次へ」を通過できてしまい、特に Leech 語に対して既成解説を読むだけの受動処理に留まりやすく生成効果（Generation Effect）を十分に引き出せていない。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "renderHookWorkshopCard",
+        "saveUserHook",
+        "renderMergedHookPanelHtml",
+        "openWordModal"
+      ],
+      "implementation_spec": "renderHookWorkshopCard で対象語が Leech（または lapses >= 2 で userHooks と note が空）の場合に、1行自作連想・自分用短文の入力を促すプロンプト枠（語根ヒント・品詞ヒント付き、saveUserHook / c.note へ即座に保存）を強調表示する。自作メモが1文字も入っていない場合は主ボタンに「✏️ 1行連想を入れて次へ」を表示して入力欄へフォーカス誘導しつつ、学習者を足止めしないよう副ボタン「スキップして次へ」で明示通過も許容する。入力完了時は「✨ 自作フックで定着強化済み」の即時フィードバックを出す。",
+      "acceptance_criteria": [
+        "Round 2 フック工房で Leech 語かつ自作フック・メモが空のとき、1行自作連想プロンプトと入力誘導が表示されること。",
+        "1行連想または例文を入力すると userHooks / note に自動保存され、主ボタンが通常の次進行状態に切り替わること。",
+        "スキップ操作を選べば入力なしでも Round 2 を最後まで完了でき、セッション進行がブロックされないこと。"
+      ],
+      "citations": [
+        {
+          "authors": "Slamecka, N. J., & Graf, P.",
+          "year": 1978,
+          "title": "The generation effect: Delineation of a phenomenon",
+          "venue": "Journal of Experimental Psychology: Human Learning and Memory, 4(6), 592–604",
+          "url": "https://www.researchgate.net/publication/232485723_The_generation_effect_Delineation_of_a_phenomenon"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "phase": 3,
+      "priority": "enhancement",
+      "category": "多重符号化",
+      "title": "単語＋動詞の型の音読・シャドーイング促進プロンプト（産出効果）",
+      "status": "pending",
+      "problem": "speak による単発発音再生と autoAudioChk はあるが、学習者が「単語＋動詞の型（＋ミニフレーズ）」を実際に声に出して復唱・シャドーイングする明示プロンプトが存在せず、黙読に偏って産出効果（Production Effect）による記憶弁別性が活かされていない。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "speak",
+        "renderStudy",
+        "revealCard",
+        "renderLoopFlashCard",
+        "renderPatternQuiz",
+        "extractVerbSkeletons",
+        "getPrimaryVerbPattern"
+      ],
+      "implementation_spec": "設定（state.readAloudPrompt、正規化対応）でオン／オフ可能な「🗣 音読・シャドーイング促進プロンプト」を追加する。Study・Pattern Quiz・Loop の回答開示後（および ja2en / Round 3 完了後）に、extractVerbSkeletons(w) / getPrimaryVerbPattern(w) と w.ph の英語フレーズを組み合わせた1行音読フレーズと「🔊 手本に続いて音読」ボタン（単語→フレーズ順の音声再生＋任意の音読完了記録バッジ）を表示する。なお回答前の ja2en / free_recall / cloze / mcq では自動発音やテキスト表示による答え漏れを絶対に起こさない。",
+      "acceptance_criteria": [
+        "回答開示後の画面で、単語＋動詞の型（存在時）＋フレーズの音読プロンプトとシャドーイング再生ボタンが表示され、設定でオン／オフ切替できること。",
+        "回答前の ja2en / free_recall / cloze / mcq で音読プロンプトや自動音声が正解を事前ネタバレしないこと。",
+        "音読プロンプト表示中もキーボード評価（1/2/3/4）や周回テンポを阻害しないこと。"
+      ],
+      "citations": [
+        {
+          "authors": "MacLeod, C. M., Gopie, N., Hourihan, K. L., Neary, K. R., & Ozubko, J. D.",
+          "year": 2010,
+          "title": "The production effect: Delineation of a phenomenon",
+          "venue": "Journal of Experimental Psychology: Learning, Memory, and Cognition, 36(3), 671–685",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/20438265/"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "phase": 3,
+      "priority": "enhancement",
+      "category": "生活リズム",
+      "title": "「夜の新規導入 → 睡眠 → 翌朝の再テスト」2分割セッション運用ガイド・時間帯統計",
+      "status": "pending",
+      "problem": "recordDailyAnswer は日付単位の合計値（done / ok / tri / x / newWords）しか記録しておらず、夜導入した語を睡眠後に翌朝再テストする運用ガイドや、朝（morning）と夜（night）の学習量・即答率・睡眠を挟んだ再定着率の統計可視化が存在しない。",
+      "target_files": ["index.html", "sw.js"],
+      "target_symbols": [
+        "recordDailyAnswer",
+        "normalizeStateObj",
+        "buildInitialState",
+        "renderSchedule",
+        "renderStats",
+        "buildWikiSummaryMd",
+        "buildQueue"
+      ],
+      "implementation_spec": "recordDailyAnswer 内で現在時刻から時間帯区分（morning: 04:00–11:59、daytime: 12:00–17:59、night: 18:00–03:59）を判定し、state.daily[t].byPeriod（後方互換で normalizeStateObj で安全補完）へ回答数・即答数・新規導入語を記録する。さらに前日導入語（introducedOn === yesterdayStr）のうち翌朝再テスト済み・期限到来語を集計する getSleepConsolidationStats() を実装し、tab-schedule（および時間帯に応じた Study 待機ヒント）へ「🌙 夜の新規導入 → 💤 睡眠 → ☀️ 翌朝の再テスト」2分割セッションガイドカード、朝/昼/夜の正答・即答統計、および「☀️ 昨夜導入語を朝再テスト」ワンタップ起動ボタンを追加する。",
+      "acceptance_criteria": [
+        "recordDailyAnswer が既存の done / ok / tri / x / newWords 構造を壊さず state.daily[t].byPeriod.{morning,daytime,night} を記録し、古い state を normalizeStateObj で読み込んでもエラーにならないこと。",
+        "tab-schedule に睡眠2分割セッションガイドと時間帯別統計（朝・昼・夜）が表示されること。",
+        "前日導入語が当日の復習対象にある場合、ワンタップで該当語キュー（Study または Loop）を起動できること。"
+      ],
+      "citations": [
+        {
+          "authors": "Mazza, S., Gerbier, E., Gustin, M.-P., Kasikci, Z., Koenig, O., Toppino, T. C., & Magnin, M.",
+          "year": 2016,
+          "title": "Relearn faster and retain longer: Along with practice, sleep makes perfect",
+          "venue": "Psychological Science, 27(10), 1321–1330",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/27530500/"
+        }
+      ]
+    }
+  ]
+}

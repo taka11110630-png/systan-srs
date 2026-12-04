@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import statistics
 from pathlib import Path
 from typing import Callable
 
@@ -1165,6 +1166,7 @@ TESTS: list[tuple[str, Callable[[TestEnv], None]]] = [
     ("T1-44", test_T1_44_repo_byo_hygiene_and_gitignore),
     ("T1-45", test_T1_45_theme_toggle_persists_across_reload),
     ("T1-46", test_T1_46_quiz_only_focus_tab),
+    ("T1-52", lambda env: test_T1_52_phase1_learning_efficiency_improvements(env)),
 ]
 
 
@@ -1576,6 +1578,316 @@ def test_T1_51_adaptive_applied_questions_progression(env: TestEnv) -> None:
         assert any("実戦4択" in m for m in seen_modes), f"Expected mcq mode in {seen_modes}"
         assert any("白紙記述" in m for m in seen_modes), f"Expected free_recall mode in {seen_modes}"
         s.assert_no_errors()
+
+
+def test_T1_52_phase1_learning_efficiency_improvements(env: TestEnv) -> None:
+    """Phase 1 (#1, #2, #3, #6, #9): auto-hint OFF, targetTimeSec, same-day FSRS + repeat guard, exam distribution, and fuzz."""
+    def _local_today_offsets(page, offsets: list[int]) -> dict[int, str]:
+        raw = page.evaluate(
+            """(offs) => {
+                const res = {};
+                for (const off of offs) {
+                    const d = new Date();
+                    d.setHours(0, 0, 0, 0);
+                    d.setDate(d.getDate() + off);
+                    res[off] = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                }
+                return res;
+            }""",
+            offsets,
+        )
+        return {int(k): v for k, v in raw.items()}
+
+    # 1. #2 Default auto-hint OFF & #3 Format-specific targetTimeSec (en2jp: 2.5s)
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        sel = s.page.locator("#studyAutoHintIntervalSel")
+        sel.wait_for(state="visible")
+        assert sel.input_value() == "off", f"Expected default auto-hint 'off', got {sel.input_value()!r}"
+        opts = sel.locator("option").evaluate_all("els => els.map(e => e.value)")
+        assert opts[0] == "off" and "12" in opts, f"Unexpected auto-hint selector options: {opts}"
+
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").wait_for(state="visible")
+        s.page.locator("#latencyReadout").wait_for(state="visible")
+        # Wait until latency readout crosses ~2.5s (en2jp targetTimeSec=2.5 -> Good recommended, not Easy)
+        s.page.wait_for_function(
+            "() => parseFloat((document.getElementById('latencyReadout')?.textContent || '0')) >= 2.45",
+            timeout=6000,
+        )
+        s.page.locator("#revealBtn").click()
+        readout_txt = s.page.locator("#latencyReadout").inner_text().strip()
+        m = re.search(r"([\d.]+)", readout_txt)
+        assert m, f"Expected numeric latency readout, got {readout_txt!r}"
+        sec = float(m.group(1))
+        assert 2.2 <= sec < 3.6, f"Expected readout in [2.2s, 3.6s), got {sec}s"
+        assert s.page.locator("#studyHintsHost .step-hint-item").count() == 0, (
+            "Auto-hint OFF must not auto-reveal any hint while waiting"
+        )
+        ok_cls = (s.page.locator("#gradeOk").get_attribute("class") or "").split()
+        easy_cls = (s.page.locator("#gradeEasy").get_attribute("class") or "").split()
+        assert "recommended" in ok_cls, f"Expected #gradeOk to be recommended at {sec}s on en2jp, got class={ok_cls}"
+        assert "recommended" not in easy_cls, f"Expected #gradeEasy NOT recommended at {sec}s on en2jp, got class={easy_cls}"
+        s.assert_no_errors()
+
+    # 2. #1 Same-day short-term stability & Loop spiral duplicate-rep guard
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        dates = _local_today_offsets(s.page, [0])
+        today = dates[0]
+        target_wid = "SYN-S1-01"
+
+        s.page.evaluate(
+            """([wid, today]) => {
+                const raw = localStorage.getItem('systan_srs_state_v2');
+                const st = JSON.parse(raw);
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.cards[wid] = {
+                    st: 'review',
+                    step: 2,
+                    iv: 2,
+                    ef: 2.3,
+                    fsrsS: 2.0,
+                    fsrsD: 5.0,
+                    reps: 2,
+                    lapses: 0,
+                    streakFast: 0,
+                    lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 3600000,
+                    due: today,
+                    dueTs: 0,
+                    note: ''
+                };
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            [target_wid, today],
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeOk").click()
+
+        st_after_study = read_local_state(s.page)
+        updated = st_after_study["cards"][target_wid]
+        assert updated["fsrsS"] > 2.2, f"Expected same-day FSRS-5 short-term stability fsrsS > 2.2, got {updated['fsrsS']}"
+        assert updated["fsrsD"] == 5.0, f"Expected same-day difficulty fsrsD === 5.0, got {updated['fsrsD']}"
+        assert updated["reps"] == 3, f"Expected reps 2->3 in Study, got {updated['reps']}"
+
+        # Spiral duplicate-rep guard in #tab-loop (Stage 1 #1-#2)
+        switch_tab(s.page, "loop")
+        select_loop_mode(s.page, "spiral")
+        select_loop_target(s.page, "stage_batch")
+        s.page.locator("#loopStageSel").select_option("1")
+        s.page.locator("#loopRangeFrom").fill("1")
+        s.page.locator("#loopRangeTo").fill("2")
+        s.page.locator("#loopApplyRangeBtn").click()
+
+        st_pre_loop = read_local_state(s.page)
+        reps_before_1 = st_pre_loop["cards"]["SYN-S1-01"].get("reps", 0)
+        reps_before_2 = st_pre_loop["cards"]["SYN-S1-02"].get("reps", 0)
+
+        start_loop_session(s.page)
+        # Round 1: grade Tri so both words enter weakIds and appear in Round 3 ja2en
+        r1_cnt = _complete_flash_round(s.page, "#lfGradeTri", max_cards=10)
+        assert r1_cnt == 2, f"Expected 2 cards in narrow Round 1 spiral, got {r1_cnt}"
+        st_after_r1 = read_local_state(s.page)
+        assert st_after_r1["cards"]["SYN-S1-01"]["reps"] == reps_before_1 + 1
+        assert st_after_r1["cards"]["SYN-S1-02"]["reps"] == reps_before_2 + 1
+
+        # Round 2: skip Workshop
+        s.page.locator("#hwSkipRoundBtn").wait_for(state="visible")
+        s.page.locator("#hwSkipRoundBtn").click()
+
+        # Round 3: ja2en -> sameSessionRepeat must prevent duplicate reps increment
+        s.page.locator("#lfRevealBtn").wait_for(state="visible")
+        r3_cnt = _complete_flash_round(s.page, "#lfGradeOk", max_cards=10)
+        assert r3_cnt >= 2, f"Expected >=2 cards in Round 3 ja2en, got {r3_cnt}"
+        st_after_r3 = read_local_state(s.page)
+        assert st_after_r3["cards"]["SYN-S1-01"]["reps"] == reps_before_1 + 1, (
+            f"Duplicate rep increment in Round 3 for SYN-S1-01: {reps_before_1+1} -> {st_after_r3['cards']['SYN-S1-01']['reps']}"
+        )
+        assert st_after_r3["cards"]["SYN-S1-02"]["reps"] == reps_before_2 + 1, (
+            f"Duplicate rep increment in Round 3 for SYN-S1-02: {reps_before_2+1} -> {st_after_r3['cards']['SYN-S1-02']['reps']}"
+        )
+
+        # Round 4: MCQ -> still no duplicate reps increment
+        s.page.locator("#mcqChoicesGrid").wait_for(state="visible")
+        r4_cnt = _complete_mcq_round(s.page, choice_idx=0, max_cards=10)
+        assert r4_cnt >= 2
+        st_after_r4 = read_local_state(s.page)
+        assert st_after_r4["cards"]["SYN-S1-01"]["reps"] == reps_before_1 + 1
+        assert st_after_r4["cards"]["SYN-S1-02"]["reps"] == reps_before_2 + 1
+        s.assert_no_errors()
+
+    # 3. #6 Exam-date distribution (+20d window [15..18] and exam-day daysToExam<=0 guard) + #9 Fuzz factor
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        dates = _local_today_offsets(s.page, [0, 15, 16, 17, 18, 20])
+        today = dates[0]
+        exam_20 = dates[20]
+        allowed_window = {dates[15], dates[16], dates[17], dates[18]}
+
+        exam_inp = s.page.locator("#fsrsExamDateInput")
+        exam_inp.wait_for(state="visible")
+        exam_inp.fill(exam_20)
+        exam_inp.dispatch_event("change")
+        assert read_local_state(s.page).get("fsrsSettings", {}).get("examDate") == exam_20
+
+        seeded_8 = s.page.evaluate(
+            """(today) => {
+                const raw = localStorage.getItem('systan_srs_state_v2');
+                const st = JSON.parse(raw);
+                const keys = Object.keys(st.cards);
+                for (const k of keys) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                const picked = keys.slice(0, 8);
+                const ts = Date.now() - 30 * 86400000;
+                for (const k of picked) {
+                    st.cards[k] = {
+                        st: 'review',
+                        step: 3,
+                        iv: 30,
+                        ef: 2.4,
+                        fsrsS: 30,
+                        fsrsD: 5.0,
+                        reps: 4,
+                        lapses: 0,
+                        streakFast: 0,
+                        lastGrade: 'ok',
+                        lastReviewTs: ts,
+                        masteredFreeRecall: false,
+                        due: today,
+                        dueTs: 0,
+                        note: ''
+                    };
+                }
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+                return picked;
+            }""",
+            today,
+        )
+        assert len(seeded_8) == 8
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        chk = s.page.locator("#adaptiveAppliedChk")
+        if chk.is_checked():
+            chk.uncheck()
+        s.page.locator("#startSessionBtn").click()
+        for _ in range(8):
+            s.page.locator("#revealBtn").click()
+            s.page.locator("#gradeOk").click()
+            s.page.wait_for_timeout(20)
+
+        st_exam = read_local_state(s.page)
+        dues = [st_exam["cards"][k]["due"] for k in seeded_8]
+        assert exam_20 not in dues, f"Expected 0 cards due on exam day {exam_20}, got {dues}"
+        assert all(d in allowed_window for d in dues), (
+            f"Expected all 8 cards in 2-5d pre-exam window {sorted(allowed_window)}, got {dues}"
+        )
+        assert len(set(dues)) >= 2, f"Expected load balancing across >=2 dates, got {dues}"
+
+        # Verify daysToExam === 0 (exam today) never yields iv === 0 on passing grades
+        exam_inp = s.page.locator("#fsrsExamDateInput")
+        exam_inp.fill(today)
+        exam_inp.dispatch_event("change")
+        s.page.evaluate(
+            """([wid, today]) => {
+                const raw = localStorage.getItem('systan_srs_state_v2');
+                const st = JSON.parse(raw);
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.cards[wid] = {
+                    st: 'review', step: 3, iv: 10, ef: 2.4, fsrsS: 10, fsrsD: 5.0,
+                    reps: 4, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 10 * 86400000, masteredFreeRecall: false,
+                    due: today, dueTs: 0, note: ''
+                };
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            [seeded_8[0], today],
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeOk").click()
+        iv_exam_day = read_local_state(s.page)["cards"][seeded_8[0]]["iv"]
+        assert iv_exam_day >= 1, f"Expected iv >= 1 when daysToExam <= 0, got {iv_exam_day}"
+
+        # 4. #9 Fuzz factor: clear #fsrsExamDateInput, seed 12 identical mature cards, verify ±6% spread & >=2 values
+        exam_inp = s.page.locator("#fsrsExamDateInput")
+        exam_inp.wait_for(state="visible")
+        exam_inp.fill("")
+        exam_inp.dispatch_event("change")
+        assert not read_local_state(s.page).get("fsrsSettings", {}).get("examDate"), (
+            "Expected examDate to be cleared"
+        )
+
+        seeded_12 = s.page.evaluate(
+            """(today) => {
+                const raw = localStorage.getItem('systan_srs_state_v2');
+                const st = JSON.parse(raw);
+                const keys = Object.keys(st.cards);
+                for (const k of keys) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                const picked = keys.slice(0, 12);
+                const ts = Date.now() - 25 * 86400000;
+                for (const k of picked) {
+                    st.cards[k] = {
+                        st: 'review',
+                        step: 3,
+                        iv: 25,
+                        ef: 2.4,
+                        fsrsS: 25,
+                        fsrsD: 5.0,
+                        reps: 4,
+                        lapses: 0,
+                        streakFast: 0,
+                        lastGrade: 'ok',
+                        lastReviewTs: ts,
+                        masteredFreeRecall: false,
+                        due: today,
+                        dueTs: 0,
+                        note: ''
+                    };
+                }
+                st.adaptiveApplied = false;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+                return picked;
+            }""",
+            today,
+        )
+        assert len(seeded_12) == 12
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        assert s.page.locator("#fsrsExamDateInput").input_value() == ""
+        s.page.locator("#startSessionBtn").click()
+        for _ in range(12):
+            s.page.locator("#revealBtn").click()
+            s.page.locator("#gradeOk").click()
+            s.page.wait_for_timeout(20)
+
+        st_fuzz = read_local_state(s.page)
+        ivs = [st_fuzz["cards"][k]["iv"] for k in seeded_12]
+        med = statistics.median(ivs)
+        assert all(abs(iv - med) <= (med * 0.06 + 1.0) for iv in ivs), (
+            f"Fuzz intervals drifted beyond ±6% (+1d rounding) of median {med}: {ivs}"
+        )
+        assert len(set(ivs)) >= 2, f"Expected >=2 distinct fuzzed intervals across 12 identical cards, got {ivs}"
+        s.assert_no_errors()
+
 
 
 

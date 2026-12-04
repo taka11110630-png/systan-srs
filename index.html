@@ -1438,6 +1438,7 @@ const EMBEDDED_BUNDLE = null;
     return {
       version: 2, seededOn: todayStr(0), cards, customWords: [], daily: {},
       oneHourTargetTs: 0, showConfusable: false, adaptiveApplied: true,
+      autoHint: { enabled: false, intervalSec: 5 },
       userHooks: {}, latLog: {}, errTags: {},
       latThresholds: JSON.parse(JSON.stringify(DEFAULT_LAT_THRESHOLDS))
     };
@@ -1710,11 +1711,11 @@ const EMBEDDED_BUNDLE = null;
     if (!s.latLog || typeof s.latLog !== "object" || Array.isArray(s.latLog)) s.latLog = {};
     if (!s.errTags || typeof s.errTags !== "object" || Array.isArray(s.errTags)) s.errTags = {};
     if (!s.autoHint || typeof s.autoHint !== "object" || Array.isArray(s.autoHint)) {
-      s.autoHint = { enabled: true, intervalSec: 3 };
+      s.autoHint = { enabled: false, intervalSec: 5 };
     } else {
-      s.autoHint.enabled = typeof s.autoHint.enabled === "boolean" ? s.autoHint.enabled : true;
+      s.autoHint.enabled = typeof s.autoHint.enabled === "boolean" ? s.autoHint.enabled : false;
       const iv = Number(s.autoHint.intervalSec);
-      s.autoHint.intervalSec = (iv >= 1 && iv <= 30) ? iv : 3;
+      s.autoHint.intervalSec = (iv >= 1 && iv <= 30) ? iv : 5;
     }
     const defTh = DEFAULT_LAT_THRESHOLDS;
     if (!s.latThresholds || typeof s.latThresholds !== "object") {
@@ -2042,9 +2043,9 @@ const EMBEDDED_BUNDLE = null;
   function getDaysUntilExam() {
     const fs = getFsrsSettings();
     if (!fs.examDate) return null;
-    const examEnd = new Date(fs.examDate + "T23:59:59");
-    if (isNaN(examEnd.getTime())) return null;
-    return Math.ceil((examEnd.getTime() - Date.now()) / DAY_MS);
+    const examStart = new Date(fs.examDate + "T00:00:00");
+    if (isNaN(examStart.getTime())) return null;
+    return dateDiffDays(fs.examDate, todayStr(0));
   }
 
   function getEffectiveRetention() {
@@ -2063,7 +2064,59 @@ const EMBEDDED_BUNDLE = null;
     return Math.max(1, Math.round(iv));
   }
 
-  function recommendFsrsRating(isCorrect, responseTimeSec, targetTimeSec = 15, hintsUsed = 0) {
+  function applyFsrsFuzz(ivDays) {
+    const base = Math.max(1, Math.round(ivDays));
+    if (base <= 2) return base;
+    if (base === 3) return base + (Math.floor(Math.random() * 3) - 1);
+    const delta = Math.max(1, Math.round(base * 0.05));
+    return Math.max(2, base + Math.floor(Math.random() * (delta * 2 + 1)) - delta);
+  }
+
+  function distributeBeforeExam(ivDays, daysToExam, cardId = "") {
+    if (daysToExam === null || daysToExam === undefined) return ivDays;
+    if (daysToExam <= 0) return Math.max(1, ivDays);
+    if (ivDays < daysToExam) return ivDays;
+    if (daysToExam <= 2) return 1;
+    const winStart = Math.max(1, daysToExam - 5);
+    const winEnd = Math.max(winStart, daysToExam - 2);
+    const counts = [];
+    for (let d = winStart; d <= winEnd; d++) {
+      const targetDue = todayStr(d);
+      let cnt = 0;
+      const cardsMap = (state && state.cards) || {};
+      for (const id in cardsMap) {
+        if (id === cardId) continue;
+        const card = cardsMap[id];
+        if (card && card.st !== "new" && card.due === targetDue) cnt++;
+      }
+      counts.push({ d, cnt });
+    }
+    const minCnt = Math.min(...counts.map(x => x.cnt));
+    const tied = counts.filter(x => x.cnt === minCnt).map(x => x.d);
+    if (tied.length === 1) return tied[0];
+    if (cardId) {
+      let hash = 0;
+      for (let i = 0; i < cardId.length; i++) hash = ((hash * 31) + cardId.charCodeAt(i)) >>> 0;
+      return tied[hash % tied.length];
+    }
+    return tied[Math.floor(Math.random() * tied.length)];
+  }
+
+  function getStudyTargetTimeSec(cardMode) {
+    if (cardMode === "en2jp" || cardMode === "en2ja") {
+      const fastMs = getLatThresholds("en2ja").fast || 2000;
+      return Math.max(1.5, +((fastMs / 1000) / 0.8).toFixed(2)); // default 2.5s -> Easy <=2.0s, Good <=3.75s
+    }
+    if (cardMode === "pat_cloze" || cardMode === "cloze") return 5.0;
+    if (cardMode === "mcq" || cardMode === "multiple_choice") {
+      const passMs = getLatThresholds("mcq").pass || 8000;
+      return Math.max(4.0, +(passMs / 1000).toFixed(2)); // default 8.0s
+    }
+    if (cardMode === "free_recall" || cardMode === "ja2en") return 8.0;
+    return 5.0;
+  }
+
+  function recommendFsrsRating(isCorrect, responseTimeSec, targetTimeSec = 2.5, hintsUsed = 0) {
     if (!isCorrect) return "x";
     const ratio = responseTimeSec / Math.max(1, targetTimeSec);
     if (hintsUsed >= 2 || ratio > 1.5) return "tri";
@@ -2079,7 +2132,7 @@ const EMBEDDED_BUNDLE = null;
     const c = { ...card };
     const mode = opts.mode || "fill_in_blank";
     const hintsUsed = Number(opts.hintsUsed || 0);
-    const targetTimeSec = Number(opts.targetTimeSec || 15);
+    const targetTimeSec = Number(opts.targetTimeSec || getStudyTargetTimeSec(mode));
     const responseTimeSec = Math.max(0.2, latencyMs / 1000);
     const alpha = FSRS_MODE_ALPHA[mode] ?? 0.85;
     const r = getEffectiveRetention();
@@ -2091,19 +2144,35 @@ const EMBEDDED_BUNDLE = null;
     const isFast = latencyMs <= 1200;
     const newStreak = isFast ? (c.streakFast || 0) + 1 : 0;
 
-    // FSRS-5 難易度 D 更新
-    const initD = (gradeVal) => clamp(FSRS_W[4] - Math.exp(FSRS_W[5] * (gradeVal - 1)) + 1, 1, 10);
-    let dNext = c.st === "new" ? initD(g) : clamp(dBefore - FSRS_W[6] * (g - 3), 1, 10);
-    dNext = +(FSRS_W[7] * initD(4) + (1 - FSRS_W[7]) * dNext).toFixed(4);
-
     const wasNew = !c.st || c.st === "new";
+    const isSameDay = !wasNew && sBefore > 0 && Boolean(c.lastReviewTs) && elapsedDays < 1;
     const introducedOn = c.introducedOn || (wasNew ? todayStr(0) : undefined);
 
+    // FSRS-5 難易度 D 更新
+    const initD = (gradeVal) => clamp(FSRS_W[4] - Math.exp(FSRS_W[5] * (gradeVal - 1)) + 1, 1, 10);
+    let dNext;
+    if (wasNew) {
+      dNext = initD(g);
+      dNext = +(FSRS_W[7] * initD(4) + (1 - FSRS_W[7]) * dNext).toFixed(4);
+    } else if (isSameDay) {
+      dNext = dBefore;
+    } else {
+      dNext = clamp(dBefore - FSRS_W[6] * (g - 3), 1, 10);
+      dNext = +(FSRS_W[7] * initD(4) + (1 - FSRS_W[7]) * dNext).toFixed(4);
+    }
+
     if (grade === "x") {
-      // 不正解：FSRS忘却後安定性 S'_f をそのまま使用（α補正なし）
-      const sForget = sBefore > 0
-        ? Math.max(0.1, +(FSRS_W[11] * Math.pow(dNext, -FSRS_W[12]) * (Math.pow(sBefore + 1, FSRS_W[13]) - 1) * Math.exp(FSRS_W[14] * (1 - r))).toFixed(3))
-        : FSRS_W[0];
+      // 不正解：FSRS忘却後安定性 S'_f（同日復習時は短期安定性式を使用、α補正なし）
+      let sForget;
+      if (isSameDay) {
+        sForget = Math.max(0.1, +Math.min(sBefore, sBefore * Math.exp(FSRS_W[17] * (1 - 3 + FSRS_W[18]))).toFixed(3));
+      } else if (sBefore > 0) {
+        const retrievability = Math.pow(1 + (19 / 81) * (elapsedDays / Math.max(0.1, sBefore)), -0.5);
+        const sForgetRaw = FSRS_W[11] * Math.pow(dNext, -FSRS_W[12]) * (Math.pow(sBefore + 1, FSRS_W[13]) - 1) * Math.exp(FSRS_W[14] * (1 - retrievability));
+        sForget = Math.max(0.1, +Math.min(sBefore, sForgetRaw).toFixed(3));
+      } else {
+        sForget = FSRS_W[0];
+      }
       const regrad = c.iv > 0 ? clamp(Math.round(c.iv * 0.25), 3, 7) : 3;
       return {
         label: "10分後 (再テスト)",
@@ -2120,8 +2189,10 @@ const EMBEDDED_BUNDLE = null;
 
     // 正解時：FSRS 安定性更新 + 検索負荷係数 α_mode 補正
     let sAfter;
-    if (c.st === "new" || sBefore <= 0) {
+    if (wasNew || sBefore <= 0) {
       sAfter = FSRS_W[g - 1];
+    } else if (isSameDay) {
+      sAfter = sBefore * Math.exp(FSRS_W[17] * (g - 3 + FSRS_W[18]));
     } else {
       const retrievability = Math.pow(1 + (19 / 81) * (elapsedDays / Math.max(0.1, sBefore)), -0.5);
       const hardPenalty = g === 2 ? FSRS_W[15] : 1;
@@ -2131,14 +2202,10 @@ const EMBEDDED_BUNDLE = null;
     }
 
     const deltaS = sAfter - sBefore;
-    const sFinal = Math.max(0.2, +(sBefore + deltaS * alpha).toFixed(3));
+    const sFinal = deltaS > 0 ? Math.max(0.2, +(sBefore + deltaS * alpha).toFixed(3)) : Math.max(0.2, +sAfter.toFixed(3));
     let ivDays = fsrsIntervalFromStability(sFinal, r);
-
-    // 試験日キャップ
-    const daysToExam = getDaysUntilExam();
-    if (daysToExam !== null && daysToExam >= 0 && ivDays > daysToExam) {
-      ivDays = Math.max(0, daysToExam);
-    }
+    if (opts.applyFuzz) ivDays = applyFsrsFuzz(ivDays);
+    ivDays = distributeBeforeExam(ivDays, getDaysUntilExam(), opts.cardId || "");
 
     // 卒業ゲート判定
     let masteredFreeRecall = Boolean(c.masteredFreeRecall);
@@ -2152,7 +2219,7 @@ const EMBEDDED_BUNDLE = null;
       label: `${ivDays}日後`,
       next: {
         ...c, st: nextSt, step: Math.min(3, (c.step || 0) + 1), iv: ivDays,
-        ef: nextEf, reps: (c.reps || 0) + 1,
+        ef: nextEf, reps: opts.sameSessionRepeat ? (c.reps || 0) : (c.reps || 0) + 1,
         streakFast: g === 2 ? 0 : (newStreak >= 3 ? 0 : newStreak),
         lastGrade: grade === "easy" ? "ok" : grade,
         due: todayStr(ivDays), dueTs: 0,
@@ -2347,13 +2414,16 @@ const EMBEDDED_BUNDLE = null;
   function startLatency() {
     stopLatency(); cardStartTs = performance.now(); cardLatencyMs = 0;
     if (!timerEnabled) return;
+    const targetSec = getStudyTargetTimeSec(sessionQueue[sessionIndex]?.cardMode || "en2jp");
+    const greenMs = targetSec * 0.8 * 1000;
+    const redMs = targetSec * 1.5 * 1000;
     const tick = () => {
       if (cardRevealed || !sessionStarted) return;
       cardLatencyMs = clampLatencyMs(performance.now() - cardStartTs);
       const fill = document.getElementById("latencyFill"), ro = document.getElementById("latencyReadout");
       if (fill && ro) {
-        fill.style.width = Math.min(100, (cardLatencyMs/4000)*100) + "%";
-        fill.style.background = cardLatencyMs <= 2000 ? "var(--ok-fg)" : cardLatencyMs <= 4000 ? "var(--tri-fg)" : "var(--x-fg)";
+        fill.style.width = Math.min(100, (cardLatencyMs / redMs) * 100) + "%";
+        fill.style.background = cardLatencyMs <= greenMs ? "var(--ok-fg)" : cardLatencyMs <= redMs ? "var(--tri-fg)" : "var(--x-fg)";
         ro.textContent = (cardLatencyMs/1000).toFixed(1) + "s";
       }
       latencyRaf = requestAnimationFrame(tick);
@@ -2596,7 +2666,8 @@ const EMBEDDED_BUNDLE = null;
       : qItem.cardMode === "mcq"
         ? "multiple_choice"
         : "fill_in_blank";
-    const pX = previewNext(c, "x", 3000, { mode: studyMode }), pTri = previewNext(c, "tri", 3000, { mode: studyMode }), pOk = previewNext(c, "ok", 1800, { mode: studyMode }), pEasy = previewNext(c, "easy", 900, { mode: studyMode });
+    const studyTargetSec = getStudyTargetTimeSec(qItem.cardMode || "en2jp");
+    const pX = previewNext(c, "x", 3000, { mode: studyMode, targetTimeSec: studyTargetSec }), pTri = previewNext(c, "tri", 3000, { mode: studyMode, targetTimeSec: studyTargetSec }), pOk = previewNext(c, "ok", 1800, { mode: studyMode, targetTimeSec: studyTargetSec }), pEasy = previewNext(c, "easy", 900, { mode: studyMode, targetTimeSec: studyTargetSec });
     const masteredBadge = isMasteredCard(c) ? `<span class="badge ok">🏆 習得済</span>` : "";
 
     const hookHtml = renderMergedHookPanelHtml(w.id, state.showConfusable);
@@ -2721,7 +2792,7 @@ const EMBEDDED_BUNDLE = null;
             document.getElementById("audioAnsBtn")?.addEventListener("click", () => speak(w.w));
           }
           document.getElementById("answerArea").style.display = "flex";
-          const rec = recommendFsrsRating(isCorrect, cardLatencyMs / 1000, 15, studyHintStep);
+          const rec = recommendFsrsRating(isCorrect, cardLatencyMs / 1000, getStudyTargetTimeSec("mcq"), studyHintStep);
           if (rec === "x") {
             document.getElementById("gradeX")?.classList.add("recommended");
           } else if (rec === "tri") {
@@ -2888,7 +2959,7 @@ const EMBEDDED_BUNDLE = null;
       if (w) speak(w.w);
     }
     if (!timerEnabled && !hintUsed) return;
-    const rec = recommendFsrsRating(true, cardLatencyMs / 1000, 15, studyHintStep);
+    const rec = recommendFsrsRating(true, cardLatencyMs / 1000, getStudyTargetTimeSec(qItem?.cardMode || "en2jp"), studyHintStep);
     if (rec === "tri") {
       document.getElementById("gradeTri")?.classList.add("recommended");
       const r = document.getElementById("recTri"); if (r) { r.style.display = "inline"; r.textContent = hintUsed ? `ヒント${studyHintStep}使用・推奨` : `${(cardLatencyMs/1000).toFixed(1)}秒・推奨`; }
@@ -2913,7 +2984,7 @@ const EMBEDDED_BUNDLE = null;
         ? "multiple_choice"
         : "fill_in_blank";
     const wasNew = !c.st || c.st === "new";
-    state.cards[w.id] = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, { mode: studyMode, hintsUsed: studyHintStep, targetTimeSec: 15 }).next;
+    state.cards[w.id] = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, { mode: studyMode, hintsUsed: studyHintStep, targetTimeSec: getStudyTargetTimeSec(qItem.cardMode || "en2jp"), applyFuzz: true, cardId: w.id }).next;
     recordDailyAnswer(w.id, grade, wasNew);
     if (grade === "x") {
       const retryMode = (qItem.cardMode && qItem.cardMode !== "en2jp") ? "en2jp" : (qItem.cardMode || "en2jp");
@@ -3856,7 +3927,8 @@ const EMBEDDED_BUNDLE = null;
     pqRevealed = false; pqHintUsed = false; pqHintStep = 0;
     const pqHints = buildPatternThreeStepHints(p, isJa2En);
 
-    const pX = previewNext(c, "x", 3000), pTri = previewNext(c, "tri", 3000), pOk = previewNext(c, "ok", 1400);
+    const patTargetSec = getStudyTargetTimeSec("pat_cloze");
+    const pX = previewNext(c, "x", 3000, { targetTimeSec: patTargetSec }), pTri = previewNext(c, "tri", 3000, { targetTimeSec: patTargetSec }), pOk = previewNext(c, "ok", 1400, { targetTimeSec: patTargetSec });
 
     host.innerHTML = `<div class="flashcard">
       ${pqTimerOn ? `<div class="latency-track"><div class="latency-fill" id="pqLatFill"></div></div>` : ""}
@@ -3938,7 +4010,7 @@ const EMBEDDED_BUNDLE = null;
     };
     const doGrade = (g) => {
       if (!pqRevealed) return;
-      state.patCards[p.key] = previewNext(c, g, pqTimerOn ? pqLatMs : 1500, { mode: "fill_in_blank", hintsUsed: pqHintStep }).next;
+      state.patCards[p.key] = previewNext(c, g, pqTimerOn ? pqLatMs : 1500, { mode: "fill_in_blank", hintsUsed: pqHintStep, targetTimeSec: getStudyTargetTimeSec("pat_cloze"), applyFuzz: true, cardId: p.key }).next;
       if (g === "x") {
         pqDeck.splice(Math.min(pqDeck.length, pqIdx + 6), 0, entry);
         toast(`❌「${p.en}」を5枚後に再テストします`);
@@ -4576,19 +4648,20 @@ const EMBEDDED_BUNDLE = null;
 
   function getAutoHintCfg() {
     if (state && state.autoHint) return state.autoHint;
-    return { enabled: true, intervalSec: 3 };
+    return { enabled: false, intervalSec: 5 };
   }
 
   function renderAutoHintControlHtml(idPrefix = "autoHint") {
     const cfg = getAutoHintCfg();
-    const val = cfg.enabled ? String(cfg.intervalSec || 3) : "off";
+    const val = cfg.enabled ? String(cfg.intervalSec || 5) : "off";
     return `<label class="auto-hint-ctrl">
       <span>💡 自動ヒント:</span>
       <select id="${idPrefix}IntervalSel" data-autohint-sel="1">
+        <option value="off" ${val === "off" ? "selected" : ""}>OFF（手動のみ・推奨）</option>
         <option value="3" ${val === "3" ? "selected" : ""}>3秒ごと</option>
         <option value="5" ${val === "5" ? "selected" : ""}>5秒ごと</option>
         <option value="8" ${val === "8" ? "selected" : ""}>8秒ごと</option>
-        <option value="off" ${val === "off" ? "selected" : ""}>OFF（手動のみ）</option>
+        <option value="12" ${val === "12" ? "selected" : ""}>12秒ごと</option>
       </select>
     </label>`;
   }
@@ -4597,12 +4670,12 @@ const EMBEDDED_BUNDLE = null;
     rootEl.querySelectorAll("[data-autohint-sel]").forEach(sel => {
       sel.addEventListener("change", e => {
         const v = e.target.value;
-        if (!state.autoHint) state.autoHint = { enabled: true, intervalSec: 3 };
+        if (!state.autoHint) state.autoHint = { enabled: false, intervalSec: 5 };
         if (v === "off") {
           state.autoHint.enabled = false;
         } else {
           state.autoHint.enabled = true;
-          state.autoHint.intervalSec = Number(v) || 3;
+          state.autoHint.intervalSec = Number(v) || 5;
         }
         document.querySelectorAll("[data-autohint-sel]").forEach(other => {
           if (other !== e.target) other.value = v;
@@ -5550,9 +5623,12 @@ const EMBEDDED_BUNDLE = null;
     loopState.hintStep = 0;
     loopState.hintUsed = false;
 
-    const pX = previewNext(c, "x", 3000);
-    const pTri = previewNext(c, "tri", 3000);
-    const pOk = previewNext(c, "ok", 1100);
+    const loopStudyMode = fmt === "ja2en" ? "free_recall" : fmt === "mcq" ? "multiple_choice" : "fill_in_blank";
+    const loopTargetSec = getStudyTargetTimeSec(fmt === "ja2en" ? "free_recall" : "en2jp");
+    const sameSessionRepeat = loopState.sessionLogs.some(l => l.wid === w.id);
+    const pX = previewNext(c, "x", 3000, { mode: loopStudyMode, targetTimeSec: loopTargetSec, sameSessionRepeat });
+    const pTri = previewNext(c, "tri", 3000, { mode: loopStudyMode, targetTimeSec: loopTargetSec, sameSessionRepeat });
+    const pOk = previewNext(c, "ok", 1100, { mode: loopStudyMode, targetTimeSec: loopTargetSec, sameSessionRepeat });
 
     const primaryPat = getPrimaryVerbPattern(w);
     const extraSkels = primaryPat ? skels.filter(sk => sk.toLowerCase() !== primaryPat.toLowerCase()) : skels;
@@ -5722,9 +5798,15 @@ const EMBEDDED_BUNDLE = null;
       }
 
       const effectiveGrade = (rawGrade === "ok" && (isSlow || loopState.hintUsed)) ? "tri" : rawGrade;
-      const loopStudyMode = loopState.round === 4 ? "multiple_choice" : loopState.round === 3 ? "free_recall" : "fill_in_blank";
       const wasNew = !c.st || c.st === "new";
-      state.cards[w.id] = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, { mode: loopStudyMode, hintsUsed: loopState.hintStep }).next;
+      state.cards[w.id] = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, {
+        mode: loopStudyMode,
+        hintsUsed: loopState.hintStep,
+        targetTimeSec: getStudyTargetTimeSec(fmt === "ja2en" ? "free_recall" : "en2jp"),
+        sameSessionRepeat: loopState.sessionLogs.some(l => l.wid === w.id),
+        applyFuzz: true,
+        cardId: w.id
+      }).next;
       recordDailyAnswer(w.id, effectiveGrade, wasNew);
 
       if (isFast) {
@@ -5910,7 +5992,14 @@ const EMBEDDED_BUNDLE = null;
 
       const effectiveGrade = !isCorrect ? "x" : (isSlow || loopState.hintUsed) ? "tri" : "ok";
       const wasNew = !c.st || c.st === "new";
-      const srsRes = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, { mode: "multiple_choice", hintsUsed: loopState.hintStep });
+      const srsRes = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, {
+        mode: "multiple_choice",
+        hintsUsed: loopState.hintStep,
+        targetTimeSec: getStudyTargetTimeSec("mcq"),
+        sameSessionRepeat: loopState.sessionLogs.some(l => l.wid === w.id),
+        applyFuzz: true,
+        cardId: w.id
+      });
       state.cards[w.id] = srsRes.next;
       recordDailyAnswer(w.id, effectiveGrade, wasNew);
 
@@ -7182,13 +7271,16 @@ const EMBEDDED_BUNDLE = null;
       if (sessionStarted && !cardRevealed && cardStartTs > 0) {
         cardStartTs += hiddenDelta;
         if (timerEnabled) {
+          const targetSec = getStudyTargetTimeSec(sessionQueue[sessionIndex]?.cardMode || "en2jp");
+          const greenMs = targetSec * 0.8 * 1000;
+          const redMs = targetSec * 1.5 * 1000;
           const resumeStudyTick = () => {
             if (cardRevealed || !sessionStarted || document.hidden) return;
             cardLatencyMs = clampLatencyMs(performance.now() - cardStartTs);
             const fill = document.getElementById("latencyFill"), ro = document.getElementById("latencyReadout");
             if (fill && ro) {
-              fill.style.width = Math.min(100, (cardLatencyMs / 4000) * 100) + "%";
-              fill.style.background = cardLatencyMs <= 2000 ? "var(--ok-fg)" : cardLatencyMs <= 4000 ? "var(--tri-fg)" : "var(--x-fg)";
+              fill.style.width = Math.min(100, (cardLatencyMs / redMs) * 100) + "%";
+              fill.style.background = cardLatencyMs <= greenMs ? "var(--ok-fg)" : cardLatencyMs <= redMs ? "var(--tri-fg)" : "var(--x-fg)";
               ro.textContent = (cardLatencyMs / 1000).toFixed(1) + "s";
             }
             latencyRaf = requestAnimationFrame(resumeStudyTick);

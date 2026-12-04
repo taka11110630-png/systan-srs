@@ -667,16 +667,33 @@ def test_T2_19_progressive_auto_hints_across_study_and_pquiz(env: TestEnv) -> No
     with env.new_session() as s:
         boot_with_synthetic(s.page, s.base_url)
 
-        # 1. Study tab: auto-hint ON (default 3s) -> Hint 1 auto-reveals, reveal stops further hints
+        # 1. Study tab: auto-hint defaults to OFF -> waiting 3.2s does NOT auto-reveal any hint
+        sel = s.page.locator("#studyAutoHintIntervalSel")
+        sel.wait_for(state="visible")
+        assert sel.input_value() == "off", (
+            f"Expected #studyAutoHintIntervalSel default to be 'off', got {sel.input_value()!r}"
+        )
         s.page.locator("#startSessionBtn").click()
         s.page.locator("#studyHintsHost button[data-hstep='1']").wait_for(state="visible")
         assert s.page.locator("#studyHintsHost button[data-hstep='2']").is_disabled()
         assert s.page.locator("#studyHintsHost button[data-hstep='3']").is_disabled()
 
+        s.page.wait_for_timeout(3200)
+        assert s.page.locator("#studyHintsHost .step-hint-item").count() == 0, (
+            "Default auto-hint OFF must not auto-reveal any hint after 3.2s"
+        )
+
+        # Return to standby, select "3" on #studyAutoHintIntervalSel, restart and verify auto-reveal
+        s.page.locator("#pauseStudyBtn").click()
+        s.page.locator("#studyAutoHintIntervalSel").wait_for(state="visible")
+        s.page.locator("#studyAutoHintIntervalSel").select_option("3")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyHintsHost button[data-hstep='1']").wait_for(state="visible")
+
         # Wait ~3.4s for Hint 1 to auto-reveal
         s.page.wait_for_timeout(3400)
         assert s.page.locator("#studyHintsHost .step-hint-item").count() == 1, (
-            "Hint 1 should auto-reveal after 3s in Study tab"
+            "Hint 1 should auto-reveal after 3s in Study tab when set to '3'"
         )
         assert not s.page.locator("#studyHintsHost button[data-hstep='2']").is_disabled(), (
             "Hint 2 should unlock after Hint 1 auto-reveals"
