@@ -563,7 +563,7 @@ def test_T1_22_ext_cloze_national_delivers_only_national_questions(env: TestEnv)
         start_loop_session(s.page)
 
         seen = 0
-        for _ in range(12):
+        for _ in range(25):
             if not s.page.locator("#mcqChoicesGrid").is_visible():
                 break
             card_txt = s.page.locator("#loopCardArea").inner_text()
@@ -576,7 +576,8 @@ def test_T1_22_ext_cloze_national_delivers_only_national_questions(env: TestEnv)
             assert any(stem_prefix in card_txt for stem_prefix in national_stems), (
                 f"Non-national stem rendered under national filter: {card_txt[:180]}"
             )
-            seen += 1
+            if s.page.locator("[data-testid='mcq-retry-badge']").count() == 0:
+                seen += 1
             s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
             s.page.locator("#mcqNextBtn").click()
         assert seen == 9, f"Expected all 9 synthetic national MCQs (incl. Stage 3-5 unmarked), got {seen}"
@@ -651,8 +652,20 @@ def test_T1_25_common_and_march_level_filters(env: TestEnv) -> None:
         for lvl, expected_count in (("common", 4), ("march", 5)):
             select_loop_level(s.page, lvl)
             start_loop_session(s.page)
-            n = _complete_mcq_round(s.page, choice_idx=0)
-            assert n == expected_count, f"Expected {expected_count} questions for level={lvl}, got {n}"
+            seen = 0
+            for _ in range(25):
+                grid = s.page.locator("#mcqChoicesGrid")
+                if grid.count() == 0 or not grid.is_visible():
+                    break
+                if s.page.locator("[data-testid='mcq-retry-badge']").count() == 0:
+                    seen += 1
+                btns = grid.locator("button[data-cidx]")
+                assert btns.count() == 4, f"Expected 4 MCQ choices, found {btns.count()}"
+                btns.nth(0).click()
+                s.page.locator("#mcqNextBtn").wait_for(state="visible")
+                s.page.locator("#mcqNextBtn").click()
+                s.page.wait_for_timeout(40)
+            assert seen == expected_count, f"Expected {expected_count} questions for level={lvl}, got {seen}"
         s.assert_no_errors()
 
 
@@ -1167,6 +1180,7 @@ TESTS: list[tuple[str, Callable[[TestEnv], None]]] = [
     ("T1-45", test_T1_45_theme_toggle_persists_across_reload),
     ("T1-46", test_T1_46_quiz_only_focus_tab),
     ("T1-52", lambda env: test_T1_52_phase1_learning_efficiency_improvements(env)),
+    ("T1-53", lambda env: test_T1_53_phase2_learning_efficiency_improvements(env)),
 ]
 
 
@@ -1889,5 +1903,548 @@ def test_T1_52_phase1_learning_efficiency_improvements(env: TestEnv) -> None:
         s.assert_no_errors()
 
 
+def test_T1_53_phase2_learning_efficiency_improvements(env: TestEnv) -> None:
+    """Phase 2 (#4, #5, #7, #8): overt typing + early transition + en2jp alpha, >80 backlog Descending R, hidden MCQ ja + Loop retry, and Study interleaving + post-acq synonyms + unified Leech auto-suspend/release."""
 
+    def _local_today_offsets(page, offsets: list[int]) -> dict[int, str]:
+        raw = page.evaluate(
+            """(offs) => {
+                const res = {};
+                for (const off of offs) {
+                    const d = new Date();
+                    d.setHours(0, 0, 0, 0);
+                    d.setDate(d.getDate() + off);
+                    res[off] = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                }
+                return res;
+            }""",
+            offsets,
+        )
+        return {int(k): v for k, v in raw.items()}
 
+    def _sum_daily_done(page) -> int:
+        d = read_local_state(page).get("daily") or {}
+        if "done" in d:
+            return int(d["done"])
+        return sum(int((v or {}).get("done", 0)) for v in d.values() if isinstance(v, dict))
+
+    # 1. #4 Overt typing + early transition (reps>=2, s>=2) + en2jp recognition alpha (0.65 < 1.2)
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        today = _local_today_offsets(s.page, [0])[0]
+
+        def _seed_discuss(reps: int, fsrs_s: float, adaptive: bool) -> None:
+            s.page.evaluate(
+                """([today, reps, fsrsS, adaptive]) => {
+                    const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                    for (const k of Object.keys(st.cards)) {
+                        st.cards[k].due = '2099-12-31';
+                        st.cards[k].dueTs = 0;
+                    }
+                    st.cards['SYN-S1-01'] = {
+                        st: 'review',
+                        step: 1,
+                        iv: 2,
+                        ef: 2.3,
+                        fsrsS: fsrsS,
+                        fsrsD: 5.0,
+                        reps: reps,
+                        lapses: 0,
+                        streakFast: 0,
+                        lastGrade: 'ok',
+                        lastReviewTs: Date.now() - 2 * 86400000,
+                        masteredFreeRecall: false,
+                        due: today,
+                        dueTs: 0,
+                        note: ''
+                    };
+                    st.adaptiveApplied = adaptive;
+                    localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+                }""",
+                [today, reps, fsrs_s, adaptive],
+            )
+            s.page.reload(wait_until="domcontentloaded")
+            s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        # 1a. Identical fsrsS: 2.0 due card graded Good in en2jp (0.65) vs free_recall (1.2)
+        _seed_discuss(reps=1, fsrs_s=2.0, adaptive=False)
+        chk_timer = s.page.locator("#timerToggleChk")
+        if chk_timer.is_checked():
+            chk_timer.uncheck()
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeOk").click()
+        s_en2jp = read_local_state(s.page)["cards"]["SYN-S1-01"]["fsrsS"]
+
+        _seed_discuss(reps=1, fsrs_s=2.0, adaptive=False)
+        s.page.locator("#modeBar button[data-mode='free_recall']").click()
+        chk_timer = s.page.locator("#timerToggleChk")
+        if chk_timer.is_checked():
+            chk_timer.uncheck()
+        s.page.locator("#startSessionBtn").click()
+        assert "議論" in s.page.locator("#studyCardArea").inner_text()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeOk").click()
+        s_free = read_local_state(s.page)["cards"]["SYN-S1-01"]["fsrsS"]
+        assert 2.0 < s_en2jp < s_free, (
+            f"Expected en2jp recognition alpha (0.65) to grow fsrsS strictly less than free_recall (1.2): en2jp={s_en2jp}, free={s_free}"
+        )
+
+        # 1b. Early transition: reps=2, fsrsS=2.2 graduates from en2jp to Lv.1 (pat_cloze/cloze/free_recall, not mcq)
+        _seed_discuss(reps=2, fsrs_s=2.2, adaptive=True)
+        bd_txt = s.page.locator("[data-testid='adaptive-breakdown']").inner_text()
+        assert "型穴埋め" in bd_txt and "基本" not in bd_txt and "実戦4択" not in bd_txt, f"Unexpected Lv.1 breakdown: {bd_txt}"
+        s.page.locator("#startSessionBtn").click()
+        tier_txt = s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
+        assert "応用Lv.1" in tier_txt and "型穴埋め" in tier_txt, (
+            f"Expected reps=2, fsrsS=2.2 to graduate to Lv.1 pat_cloze, got {tier_txt!r}"
+        )
+        assert s.page.locator("[data-testid='typed-recall-input']").is_visible()
+        s.page.locator("#focusExitBtn").click()
+
+        # Custom word with no pattern and no phrase at reps=2, fsrsS=2.2 falls back to Lv.1 free_recall (NOT mcq)
+        s.page.evaluate(
+            """(today) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.customWords = [{
+                    id: 'CUSTOM-LV1', s: 1, n: 9501, w: 'luminescent',
+                    ipa: '', pos: '形容詞', ph: '', m: '冷光を発する', rel: '', mk: '', dt: [], b: 'B9501-9550'
+                }];
+                st.cards['CUSTOM-LV1'] = {
+                    st: 'review', step: 2, iv: 2, ef: 2.3, fsrsS: 2.2, fsrsD: 5.0,
+                    reps: 2, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 2 * 86400000, due: today, dueTs: 0, note: ''
+                };
+                st.adaptiveApplied = true;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            today,
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        bd_fb = s.page.locator("[data-testid='adaptive-breakdown']").inner_text()
+        assert "白紙記述" in bd_fb and "実戦4択" not in bd_fb, f"Expected free_recall fallback, got {bd_fb!r}"
+        s.page.locator("#startSessionBtn").click()
+        tier_fb = s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
+        assert "応用Lv.1" in tier_fb and "白紙記述" in tier_fb, f"Expected Lv.1 free_recall badge, got {tier_fb!r}"
+        s.page.locator("#focusExitBtn").click()
+
+        # 1c. Overt typing in Study free_recall: exact / word_only / mismatch / empty reveal
+        s.page.locator("#modeBar button[data-mode='free_recall']").click()
+        s.page.locator("#startSessionBtn").click()
+        inp = s.page.locator("[data-testid='typed-recall-input']")
+        inp.wait_for(state="visible")
+        assert s.page.evaluate("() => document.activeElement?.id") != "studyRecallInput", (
+            "Typed recall input must NOT autofocus on card render"
+        )
+        # Verb with pattern ('discuss') -> typing bare word gives 'word_only'
+        inp.fill("discuss")
+        inp.press("Enter")
+        fb = s.page.locator("[data-testid='typed-recall-feedback']")
+        fb.wait_for(state="visible")
+        assert fb.get_attribute("data-status") == "word_only", (
+            f"Expected word_only for 'discuss' on verb-with-pattern, got {fb.get_attribute('data-status')}"
+        )
+        assert "recommended" in (s.page.locator("#gradeTri").get_attribute("class") or "").split()
+        s.page.locator("#focusExitBtn").click()
+
+        # Exact pattern typing -> 'exact'
+        s.page.locator("#modeBar button[data-mode='free_recall']").click()
+        s.page.locator("#startSessionBtn").click()
+        inp = s.page.locator("[data-testid='typed-recall-input']")
+        inp.fill("discuss O")
+        inp.press("Enter")
+        fb = s.page.locator("[data-testid='typed-recall-feedback']")
+        fb.wait_for(state="visible")
+        assert fb.get_attribute("data-status") == "exact", (
+            f"Expected exact for 'discuss O', got {fb.get_attribute('data-status')}"
+        )
+        assert "recommended" not in (s.page.locator("#gradeX").get_attribute("class") or "").split()
+        s.page.locator("#focusExitBtn").click()
+
+        # Mismatch typing -> 'mismatch' & #gradeX recommended
+        s.page.locator("#modeBar button[data-mode='free_recall']").click()
+        s.page.locator("#startSessionBtn").click()
+        inp = s.page.locator("[data-testid='typed-recall-input']")
+        inp.fill("wronganswer")
+        inp.press("Enter")
+        fb = s.page.locator("[data-testid='typed-recall-feedback']")
+        fb.wait_for(state="visible")
+        assert fb.get_attribute("data-status") == "mismatch"
+        assert "recommended" in (s.page.locator("#gradeX").get_attribute("class") or "").split()
+        s.page.locator("#focusExitBtn").click()
+
+        # Empty input + click #revealBtn -> normal covert reveal cleanly
+        s.page.locator("#modeBar button[data-mode='free_recall']").click()
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#answerArea").wait_for(state="visible")
+        assert s.page.locator("[data-testid='typed-recall-feedback']").count() == 0
+        s.page.locator("#focusExitBtn").click()
+
+        # 1d. Overt typing in Loop ja2en
+        switch_tab(s.page, "loop")
+        select_loop_mode(s.page, "single")
+        select_loop_focus(s.page, "ja2en")
+        select_loop_target(s.page, "stage_batch")
+        s.page.locator("#loopStageSel").select_option("1")
+        s.page.locator("#loopRangeFrom").fill("1")
+        s.page.locator("#loopRangeTo").fill("1")
+        s.page.locator("#loopApplyRangeBtn").click()
+        start_loop_session(s.page)
+        lf_inp = s.page.locator("[data-testid='typed-recall-input']")
+        lf_inp.wait_for(state="visible")
+        lf_inp.fill("discuss O")
+        lf_inp.press("Enter")
+        lf_fb = s.page.locator("[data-testid='typed-recall-feedback']")
+        lf_fb.wait_for(state="visible")
+        assert lf_fb.get_attribute("data-status") == "exact"
+
+        s.page.locator("#lfPauseBtn").click()
+        start_loop_session(s.page)
+        s.page.locator("[data-testid='typed-recall-input']").fill("totallywrong")
+        s.page.locator("[data-testid='typed-recall-input']").press("Enter")
+        lf_fb2 = s.page.locator("[data-testid='typed-recall-feedback']")
+        lf_fb2.wait_for(state="visible")
+        assert lf_fb2.get_attribute("data-status") == "mismatch"
+        assert "recommended" in (s.page.locator("#lfGradeX").get_attribute("class") or "").split()
+
+        s.page.locator("#lfPauseBtn").click()
+        start_loop_session(s.page)
+        s.page.locator("#lfRevealBtn").click()
+        s.page.locator("#lfAnsArea").wait_for(state="visible")
+        assert s.page.locator("[data-testid='typed-recall-feedback']").count() == 0
+        s.assert_no_errors()
+
+    # 2. #5 Backlog Descending Retrievability (> 80 due)
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        dates = _local_today_offsets(s.page, [0, -30])
+        today, past30 = dates[0], dates[-30]
+
+        s.page.evaluate(
+            """([today, past30]) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.customWords = [];
+                const now = Date.now();
+                for (let i = 0; i < 10; i++) {
+                    const id = `LOWR-${i}`;
+                    st.customWords.push({
+                        id, s: 1, n: 8000 + i, w: `lowrcard${i}`,
+                        ipa: '', pos: '動詞', ph: '', m: `低想起${i}`, rel: '', mk: '', dt: [], b: 'B8001-8050'
+                    });
+                    st.cards[id] = {
+                        st: 'review', step: 2, iv: 1, ef: 2.3,
+                        fsrsS: 1.0, fsrsD: 5.0, reps: 2, lapses: 0,
+                        streakFast: 0, lastGrade: 'ok',
+                        lastReviewTs: now - 30 * 86400000,
+                        due: past30, dueTs: 0, note: ''
+                    };
+                }
+                for (let i = 0; i < 75; i++) {
+                    const id = `HIGHR-${i}`;
+                    st.customWords.push({
+                        id, s: 1, n: 8100 + i, w: `highrcard${i}`,
+                        ipa: '', pos: '動詞', ph: '', m: `高想起${i}`, rel: '', mk: '', dt: [], b: 'B8101-8150'
+                    });
+                    st.cards[id] = {
+                        st: 'review', step: 3, iv: 10, ef: 2.4,
+                        fsrsS: 10.0, fsrsD: 5.0, reps: 3, lapses: 0,
+                        streakFast: 0, lastGrade: 'ok',
+                        lastReviewTs: now - 10 * 86400000,
+                        due: today, dueTs: 0, note: ''
+                    };
+                }
+                st.adaptiveApplied = false;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            [today, past30],
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        assert s.page.locator("#statDue").inner_text().strip() == "85"
+        due_sub = s.page.locator("#statDueSub").inner_text()
+        assert "想起確率降順" in due_sub and "バックログ" in due_sub, f"Unexpected #statDueSub: {due_sub!r}"
+        backlog_badge = s.page.locator("[data-testid='backlog-sort-badge']")
+        assert backlog_badge.is_visible() and "想起確率降順" in backlog_badge.inner_text()
+
+        s.page.locator("#startSessionBtn").click()
+        first_headwords = []
+        for _ in range(6):
+            hw = s.page.locator("#studyCardArea .headword").inner_text().strip()
+            first_headwords.append(hw)
+            s.page.locator("#revealBtn").click()
+            s.page.locator("#gradeOk").click()
+            s.page.wait_for_timeout(15)
+        assert all(hw.startswith("highrcard") for hw in first_headwords), (
+            f"Expected Descending Retrievability to present high-R cards before 30d-overdue low-R cards, got {first_headwords}"
+        )
+        s.assert_no_errors()
+
+    # 3. #7 Hidden MCQ ja before choice + Loop MCQ miss retry
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        pack = load_fixture_json("synthetic_ai_pack.json")
+        stem_to_item = {c["stem"].split("(")[0].strip()[:24]: c for c in pack["cloze"]}
+
+        def _match_cloze_item(stem_text: str) -> dict:
+            for prefix, item in stem_to_item.items():
+                if prefix in stem_text:
+                    return item
+            raise AssertionError(f"Could not match MCQ stem {stem_text!r} against synthetic_ai_pack.json")
+
+        def _click_choice_text(target_text: str) -> None:
+            btns = s.page.locator("#mcqChoicesGrid button[data-cidx]")
+            for idx in range(btns.count()):
+                opt_text = btns.nth(idx).locator("span").nth(1).inner_text().strip()
+                if opt_text == target_text:
+                    btns.nth(idx).click()
+                    return
+            raise AssertionError(f"Choice {target_text!r} not found in MCQ grid")
+
+        switch_tab(s.page, "loop")
+        upload_ai_pack(s.page, fixture_path("synthetic_ai_pack.json"))
+        select_loop_target(s.page, "ext_cloze")
+        select_loop_level(s.page, "all")
+        select_loop_mode(s.page, "single")
+        select_loop_focus(s.page, "mcq")
+        select_loop_size(s.page, 10)
+        retry_chk = s.page.locator("#loopMcqRetryChk")
+        assert retry_chk.is_visible() and retry_chk.is_checked(), "#loopMcqRetryChk should default to checked"
+        start_loop_session(s.page)
+
+        # Card 1: pre-choice ja is hidden; opt-in hint button reveals it
+        s.page.locator("#mcqChoicesGrid").wait_for(state="visible")
+        stem1 = s.page.locator(".mcq-stem-en").inner_text()
+        item1 = _match_cloze_item(stem1)
+        assert s.page.locator(".mcq-stem-ja").count() == 0, "MCQ .mcq-stem-ja must be hidden before choice"
+        assert item1["ja"] not in s.page.locator(".mcq-stem-box").inner_text()
+        hint_btn = s.page.locator("[data-testid='mcq-ja-hint-btn']")
+        assert hint_btn.is_visible()
+        hint_btn.click()
+        stem_ja = s.page.locator("[data-testid='mcq-stem-ja']")
+        stem_ja.wait_for(state="visible")
+        assert item1["ja"] in stem_ja.inner_text()
+        _click_choice_text(item1["choices"][item1["answer"]])
+        s.page.locator("#mcqNextBtn").wait_for(state="visible")
+        s.page.locator("#mcqNextBtn").click()
+
+        # Card 2: deliberately click a WRONG choice -> verify feedback ja, B2 pause/resume guard, and retry card later
+        s.page.locator("#mcqChoicesGrid").wait_for(state="visible")
+        assert s.page.locator(".mcq-stem-ja").count() == 0
+        stem2 = s.page.locator(".mcq-stem-en").inner_text()
+        item2 = _match_cloze_item(stem2)
+        correct2 = item2["choices"][item2["answer"]]
+        wrong2 = next(c for c in item2["choices"] if c != correct2)
+        assert item2["ja"] not in s.page.locator(".mcq-stem-box").inner_text()
+        _click_choice_text(wrong2)
+        fb_ja = s.page.locator("[data-testid='mcq-feedback-ja']")
+        fb_ja.wait_for(state="visible")
+        assert item2["ja"] in fb_ja.inner_text()
+
+        done_after_miss = _sum_daily_done(s.page)
+        s.page.locator("#mcqPauseBtn").click()
+        s.page.locator("#loopStartBtn").click()
+        s.page.locator("#mcqNextBtn").wait_for(state="visible")
+        assert _sum_daily_done(s.page) == done_after_miss, "B2 violation: pause/resume after MCQ miss double-graded"
+        s.page.locator("#mcqNextBtn").click()
+
+        # Advance through deck answering correctly until the missed word's retry card surfaces
+        saw_retry = False
+        for _ in range(15):
+            grid = s.page.locator("#mcqChoicesGrid")
+            if grid.count() == 0 or not grid.is_visible():
+                break
+            cur_stem = s.page.locator(".mcq-stem-en").inner_text()
+            cur_item = _match_cloze_item(cur_stem)
+            if s.page.locator("[data-testid='mcq-retry-badge']").count() > 0:
+                saw_retry = True
+                assert cur_item["id"] == item2["id"], (
+                    f"Expected retry card for missed item {item2['id']}, got {cur_item['id']}"
+                )
+                assert s.page.locator(".mcq-stem-ja").count() == 0, "Retry MCQ must also hide ja before choice"
+                _click_choice_text(cur_item["choices"][cur_item["answer"]])
+                s.page.locator("[data-testid='mcq-feedback-ja']").wait_for(state="visible")
+                s.page.locator("#mcqNextBtn").click()
+                break
+            _click_choice_text(cur_item["choices"][cur_item["answer"]])
+            s.page.locator("#mcqNextBtn").click()
+        assert saw_retry, f"Expected [data-testid='mcq-retry-badge'] retry card for missed MCQ {item2['id']}"
+
+        # Also check Study MCQ hides ja before choice and shows feedback ja after choice
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
+        today = _local_today_offsets(s.page, [0])[0]
+        s.page.evaluate(
+            """(today) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.cards['SYN-S1-01'] = {
+                    st: 'review', step: 3, iv: 8, ef: 2.3, fsrsS: 8.5, fsrsD: 5.0,
+                    reps: 3, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 8 * 86400000, due: today, dueTs: 0, note: ''
+                };
+                st.adaptiveApplied = true;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            today,
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyMcqChoicesGrid").wait_for(state="visible")
+        assert s.page.locator(".mcq-stem-ja").count() == 0, "Study MCQ must hide .mcq-stem-ja before choice"
+        s.page.locator("[data-testid='mcq-ja-hint-btn']").click()
+        s.page.locator("[data-testid='mcq-stem-ja']").wait_for(state="visible")
+        s.page.locator("#studyMcqChoicesGrid .mcq-btn").first.click()
+        s.page.locator("[data-testid='mcq-feedback-ja']").wait_for(state="visible")
+        s.assert_no_errors()
+
+    # 4. #8 Unified Leech (LEECH_THRESHOLD=3) auto-suspend & Workshop release, Synonyms post-acq framing, Study interleaving
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        today = _local_today_offsets(s.page, [0])[0]
+
+        # 4a. Seed lapses=2 card -> grade #gradeX -> lapses===3, leechSuspended===true, hidden from due, Explorer/Schedule/Workshop release
+        s.page.evaluate(
+            """(today) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k] = { ...st.cards[k], st: 'new', due: '2099-12-31', dueTs: 0 };
+                }
+                st.cards['SYN-S1-01'] = {
+                    st: 'review', step: 1, iv: 1, ef: 2.1, fsrsS: 1.5, fsrsD: 6.0,
+                    reps: 2, lapses: 2, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 86400000, due: today, dueTs: 0, note: ''
+                };
+                st.adaptiveApplied = false;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            today,
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        assert s.page.locator("#statDue").inner_text().strip() == "1"
+
+        s.page.locator("#startSessionBtn").click()
+        assert "🩸 Leech" not in s.page.locator("#studyCardArea").inner_text()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeX").click()
+
+        card_after_x = read_local_state(s.page)["cards"]["SYN-S1-01"]
+        assert card_after_x["lapses"] == 3, f"Expected lapses===3, got {card_after_x['lapses']}"
+        assert card_after_x["leechSuspended"] is True, f"Expected leechSuspended===true, got {card_after_x}"
+
+        assert s.page.locator("#statDue").inner_text().strip() == "0", "Suspended Leech must be removed from getTotalDueCount/#statDue"
+        ws_btn = s.page.locator("[data-testid='leech-workshop-btn']")
+        assert ws_btn.is_visible(), "Expected [data-testid='leech-workshop-btn'] on Study standby"
+
+        # Verify Explorer #filterStatus 'leech' surfaces lapses=3 card (unified from old >=4)
+        switch_tab(s.page, "explorer")
+        s.page.locator("#filterStatus").select_option("leech")
+        s.page.wait_for_timeout(120)
+        exp_txt = s.page.locator("#wordList").inner_text()
+        assert "discuss" in exp_txt and "退避中" in exp_txt, (
+            f"Expected Explorer 'leech' filter to surface lapses=3 suspended card 'discuss', got: {exp_txt[:200]}"
+        )
+
+        # Verify Schedule Leech list & Workshop button
+        switch_tab(s.page, "schedule")
+        sch_txt = s.page.locator("#fsrsLeechList").inner_text()
+        assert "discuss" in sch_txt and "退避中" in sch_txt
+        assert not s.page.locator("[data-testid='schedule-leech-workshop-btn']").is_disabled()
+
+        # Verify #tab-synonyms has 'learned' pill & post-acquisition discrimination framing
+        switch_tab(s.page, "synonyms")
+        syn_header_txt = s.page.locator("#tab-synonyms").inner_text()
+        assert "既習後" in syn_header_txt and "弁別" in syn_header_txt
+        learned_pill = s.page.locator("#synCatBar button[data-cat='learned']")
+        assert learned_pill.count() == 1 and learned_pill.is_visible()
+        learned_pill.click()
+        syn_list_txt = s.page.locator("#synGroupList").inner_text()
+        assert "議論・伝達系の動詞" in syn_list_txt
+        assert "既習 1 / 4語" in s.page.locator("[data-testid='syn-learned-badge']").first.inner_text()
+
+        # Open Hook Workshop via Study standby button and release the Leech
+        switch_tab(s.page, "study")
+        s.page.locator("[data-testid='leech-workshop-btn']").click()
+        s.page.locator("#tab-loop.active").wait_for(state="visible")
+        s.page.locator("#hwInKn").wait_for(state="visible")
+        assert s.page.locator("[data-testid='leech-suspended-banner']").is_visible()
+        rel_btn = s.page.locator("[data-testid='release-leech-btn']")
+        assert rel_btn.is_visible()
+        rel_btn.click()
+
+        card_released = read_local_state(s.page)["cards"]["SYN-S1-01"]
+        assert card_released["leechSuspended"] is False
+        assert card_released.get("leechReleasedAtLapses") == 3
+
+        switch_tab(s.page, "study")
+        assert s.page.locator("#statDue").inner_text().strip() == "1", (
+            "Releasing Leech in Hook Workshop must restore card to today's due count"
+        )
+        assert s.page.locator("[data-testid='leech-workshop-btn']").count() == 0
+        if s.page.locator("#eResume").is_visible():
+            s.page.locator("#eResume").click()
+        assert "既習後" in s.page.locator("#goSynBeforeStart").inner_text()
+
+        # 4b. Study auto queue interleaves to avoid back-to-back same verb-family collisions
+        dates = _local_today_offsets(s.page, [0, -10])
+        today_d, past10 = dates[0], dates[-10]
+        s.page.evaluate(
+            """([todayD, past10]) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                const ts = Date.now() - 86400000;
+                // 3 transitive_trap cards with higher overdueRatio (due -10d, iv 1)
+                for (const id of ['SYN-S1-01', 'SYN-S1-02', 'SYN-S1-03']) {
+                    st.cards[id] = {
+                        st: 'review', step: 1, iv: 1, ef: 2.3, fsrsS: 2.0, fsrsD: 5.0,
+                        reps: 1, lapses: 0, streakFast: 0, lastGrade: 'ok', lastReviewTs: ts,
+                        due: past10, dueTs: 0, note: ''
+                    };
+                }
+                // 3 distinct-family cards with lower overdueRatio (due today, iv 1)
+                for (const id of ['SYN-S1-05', 'SYN-S1-11', 'SYN-S1-12']) {
+                    st.cards[id] = {
+                        st: 'review', step: 1, iv: 1, ef: 2.3, fsrsS: 2.0, fsrsD: 5.0,
+                        reps: 1, lapses: 0, streakFast: 0, lastGrade: 'ok', lastReviewTs: ts,
+                        due: todayD, dueTs: 0, note: ''
+                    };
+                }
+                st.adaptiveApplied = false;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            [today_d, past10],
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        vt_words = {"discuss", "approach", "resemble"}
+        presented_words = []
+        for _ in range(4):
+            hw = s.page.locator("#studyCardArea .headword").inner_text().strip().split()[0].lower()
+            presented_words.append(hw)
+            s.page.locator("#revealBtn").click()
+            s.page.locator("#gradeOk").click()
+            s.page.wait_for_timeout(15)
+        for i in range(len(presented_words) - 1):
+            assert not (presented_words[i] in vt_words and presented_words[i + 1] in vt_words), (
+                f"Study auto queue failed to interleave transitive_trap cards: {presented_words}"
+            )
+        s.assert_no_errors()

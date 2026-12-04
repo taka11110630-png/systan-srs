@@ -16,10 +16,10 @@
 | **#3** | Phase 1 | `high` | 想起速度 | 形式別 `targetTimeSec` 最適化（`en2jp`: 2.5s / `cloze`・`pat_cloze`: 5.0s / `mcq`・`free_recall`: 8.0s）＆速度バー連動 | `completed` |
 | **#6** | Phase 1 | `medium` | 試験対策 | 試験日キャップを試験2〜5日前ウィンドウへ負荷分散＆試験当日の `iv=0` 無限ループ解消 | `completed` |
 | **#9** | Phase 1 | `enhancement` | 負荷分散 | FSRS 復習間隔への ±5% ファジング導入（確定保存時のみ適用、ボタン表示は安定維持） | `completed` |
-| **#4** | Phase 2 | `high` | 産出検索 | 白紙記述（`free_recall` / `pat_cloze`）の任意タイピング入力・自動照合追加、`reps >= 2` からの早期産出移行、`en2jp` の `FSRS_MODE_ALPHA` 分離引下げ | `pending` |
-| **#5** | Phase 2 | `medium` | 渋滞耐性 | バックログ時（`totalDueCount > 80`）の出題順を Descending Retrievability（想起確率降順）へ自動切替 | `pending` |
-| **#7** | Phase 2 | `medium` | 4択設計 | 4択問題の日本語訳を回答前非表示（ヒント／回答後表示）化＋周回MCQ誤答時のセッション内再テストキュー追加 | `pending` |
-| **#8** | Phase 2 | `medium` | 干渉・難語 | `tab-study`（`auto`/`patterns`/`weak`）への `interleaveWords` 適用、類義語比較の既習後弁別フェーズ推奨化、Leech 閾値統一（3回or4回）＋自動退避＆フック工房誘導 | `pending` |
+| **#4** | Phase 2 | `high` | 産出検索 | 白紙記述（`free_recall` / `pat_cloze`）の任意タイピング入力・自動照合追加、`reps >= 2` からの早期産出移行、`en2jp` の `FSRS_MODE_ALPHA` 分離引下げ | `completed` |
+| **#5** | Phase 2 | `medium` | 渋滞耐性 | バックログ時（`totalDueCount > 80`）の出題順を Descending Retrievability（想起確率降順）へ自動切替 | `completed` |
+| **#7** | Phase 2 | `medium` | 4択設計 | 4択問題の日本語訳を回答前非表示（ヒント／回答後表示）化＋周回MCQ誤答時のセッション内再テストキュー追加 | `completed` |
+| **#8** | Phase 2 | `medium` | 干渉・難語 | `tab-study`（`auto`/`patterns`/`weak`）への `interleaveStudyQueue` 適用、類義語比較の既習後弁別フェーズ推奨化、Leech 閾値統一（`LEECH_THRESHOLD = 3`）＋自動退避＆フック工房誘導 | `completed` |
 | **#10** | Phase 3 | `enhancement` | 転移・多義語 | 文脈バリエーション（復習ごとに例文・コロケーション・AI4択文脈を切替） | `pending` |
 | **#11** | Phase 3 | `enhancement` | 誤答修正 | 高確信ミス（即答かつ不正解）の自動検出・Hypercorrection 強調フィードバック | `pending` |
 | **#12** | Phase 3 | `enhancement` | 精緻化 | Leech語フック工房（Round 2）での1行自作連想・例文入力促進（生成効果） | `pending` |
@@ -35,8 +35,10 @@
    - E2E 検証（`python3 tests/run_e2e.py --tier all`）: **89 passed, 1 skipped**（外部任意ファイル不在の `test_T4_08_real_private_pack_integration_readonly` のみスキップ）、**0 failed**（コンソール/ページエラー 0 件）。
    - 主要追加・更新テスト: `tests/test_tier1_features.py` の `test_T1_52_phase1_learning_efficiency_improvements`、および `tests/test_tier2_boundaries.py` の `test_T2_19_progressive_auto_hints_across_study_and_pquiz`。
    - Phase 2 以降の `FSRS_MODE_ALPHA` 分離や周回 MCQ 再テストの重複 `reps` 防止（`sameSessionRepeat`）は Phase 1 の変更を前提とする。
-2. **Phase 2（産出検索・バックログ耐性・4択干渉対策・Leech運用）**
-   - Phase 1 完了後、#4 → #5 → #7 → #8 の順（または独立単位ごと）で実装し、`targetTimeSec` や `sameSessionRepeat` と整合させる。
+2. **Phase 2（産出検索・バックログ耐性・4択干渉対策・Leech運用）— 完了・E2E検証済み**
+   - `FSRS_MODE_ALPHA.recognition`（`0.65`）・任意タイピング照合・`reps >= 2` 早期移行・`computeCardRetrievability` 降順バックログ救済・4択日本語訳の回答前非表示＆周回MCQ誤答再テスト・`interleaveStudyQueue`＆`LEECH_THRESHOLD = 3` 統一退避・フック工房救済を実装し、`sw.js` を `systan-srs-shell-v11` へ更新済み。
+   - E2E 検証（`python3 tests/run_e2e.py --tier all`）: **90 passed, 1 skipped**（外部任意ファイル不在の `test_T4_08_real_private_pack_integration_readonly` のみスキップ）、**0 failed**（コンソール/ページエラー 0 件）。
+   - 主要追加・更新テスト: `tests/test_tier1_features.py` の `test_T1_53_phase2_learning_efficiency_improvements`・`test_T1_22`・`test_T1_25`、および `tests/test_tier3_interactions.py` の `test_T3_01`・`test_T3_02`・`test_T3_07`・`test_T3_08`・`test_T3_10`（周回 MCQ 誤答再テストキュー導入対応）。
 3. **Phase 3（転移・誤答修正・精緻化・音声産出・睡眠生活リズム）**
    - Phase 2 の Leech 導線・4択フィードバック・通常学習フローを土台として拡張する。
 4. **各 Phase 完了時の必須チェック**
@@ -134,11 +136,11 @@
 
 ## Phase 2: 産出検索強化・渋滞耐性・4択設計・干渉＆難語運用
 
-- [ ] **#4 [pending] 白紙記述（`free_recall` / `pat_cloze`）の任意タイピング入力・自動照合追加、`reps >= 2` からの早期産出移行、`en2jp` の `FSRS_MODE_ALPHA` 分離引下げ**
+- [x] **#4 [completed] 白紙記述（`free_recall` / `pat_cloze`）の任意タイピング入力・自動照合追加、`reps >= 2` からの早期産出移行、`en2jp` の `FSRS_MODE_ALPHA` 分離引下げ**
   - **優先度**: `high` ｜ **カテゴリ**: 産出検索
   - **課題 (`index.html`)**: `free_recall`・`pat_cloze`・周回 `ja2en` にタイピング入力欄がなく心内想起のみで採点するため綴りや前置詞・型の取りこぼしを検知できない。また `selectAdaptiveCardMode` は `reps >= 4 && s >= 14` まで `free_recall` に進まず、`en2jp` も `FSRS_MODE_ALPHA.fill_in_blank` (`0.85`) を共有して受動再認だけで安定性 `S` が過大上昇する。
   - **対象ファイル**: `index.html`, `sw.js`
-  - **対象シンボル**: `FSRS_MODE_ALPHA`, `selectAdaptiveCardMode`, `previewNext`, `renderStudy`, `revealCard`, `submitGrade`, `renderLoopFlashCard`, `extractVerbSkeletons`, `getPrimaryVerbPattern`, `isTypingOrModalOpen`
+  - **対象シンボル**: `FSRS_MODE_ALPHA`, `getStudyTargetTimeSec`, `selectAdaptiveCardMode`, `previewNext`, `normalizeRecallText`, `levenshteinDist`, `evaluateTypedRecall`, `renderTypedRecallFeedbackHtml`, `renderStudy`, `revealCard`, `submitGrade`, `renderLoopFlashCard`, `extractVerbSkeletons`, `getPrimaryVerbPattern`, `isTypingOrModalOpen`
   - **実装仕様**:
     - `FSRS_MODE_ALPHA` に受動再認用の低係数（例: `recognition: 0.65`）を新設し、`en2jp` は `recognition`、`cloze`/`pat_cloze` は `fill_in_blank` (`0.85`)、`free_recall`/`ja2en` は `free_recall` (`1.2`)、`mcq` は `multiple_choice` (`0.6`) へ分離する。
     - `selectAdaptiveCardMode` を調整し、`reps >= 2` の段階から早期に `pat_cloze` / `cloze` / `free_recall` へ移行できるようにする。
@@ -152,11 +154,11 @@
     - Webb, S. (2005). [Receptive and productive vocabulary learning: The effects of reading and writing on word knowledge](https://www.cambridge.org/core/journals/studies-in-second-language-acquisition/article/receptive-and-productive-vocabulary-learning-the-effects-of-reading-and-writing-on-word-knowledge/DDF362AE7B13D1949B1CD591DA2F3414). *Studies in Second Language Acquisition*, 27(1), 33–52.
     - Sundqvist, M. L., Mäntylä, T., & Jönsson, F. U. (2017). [Assessing Boundary Conditions of the Testing Effect: On the Relative Efficacy of Covert vs. Overt Retrieval](https://pmc.ncbi.nlm.nih.gov/articles/PMC5478738/). *Frontiers in Psychology*, 8, 1018 (discussing Putnam & Roediger, 2013; cf. Tauber et al., 2018).
 
-- [ ] **#5 [pending] バックログ時（`totalDueCount > 80`）の出題順を Descending Retrievability（想起確率降順）へ自動切替**
+- [x] **#5 [completed] バックログ時（`totalDueCount > 80`）の出題順を Descending Retrievability（想起確率降順）へ自動切替**
   - **優先度**: `medium` ｜ **カテゴリ**: 渋滞耐性
   - **課題 (`index.html`)**: `getDueItems(limit = 80)` が常に `overdueRatio` 降順（最も遅れた＝想起確率が低い語を先頭）で 80 語を抽出するため、未消化が 80 語を超えると忘却済みの難語に時間を奪われ、まだ救済可能な語まで連鎖的に忘却域へ落ちる。
   - **対象ファイル**: `index.html`, `sw.js`
-  - **対象シンボル**: `getTotalDueCount`, `getDueItems`, `buildQueue`, `renderStats`, `renderStudy`
+  - **対象シンボル**: `computeCardRetrievability`, `getTotalDueCount`, `getDueItems`, `buildQueue`, `renderStats`, `renderStudy`
   - **実装仕様**:
     - FSRS-5 忘却曲線に基づく現在想起確率算出ヘルパー（`computeCardRetrievability`）を追加する。
     - `getDueItems(limit = 80)` で対象期限到来総数が 80 語超（`totalDueCount > 80`）のとき、ソート順を `retrievability` 降順（思い出しやすい語を先に処理して総キューを圧縮）へ自動切替し、`<= 80` 語時は従来の `overdueRatio` 降順を維持する。
@@ -168,11 +170,11 @@
   - **根拠文献**:
     - Anki / FSRS Contributors (2024). [Make descending retrievability the default sort order (Anki Issue #3460)](https://github.com/ankitects/anki/issues/3460). *GitHub*.
 
-- [ ] **#7 [pending] 4択問題の日本語訳を回答前非表示（ヒント／回答後表示）化＋周回MCQ誤答時のセッション内再テストキュー追加**
+- [x] **#7 [completed] 4択問題の日本語訳を回答前非表示（ヒント／回答後表示）化＋周回MCQ誤答時のセッション内再テストキュー追加**
   - **優先度**: `medium` ｜ **カテゴリ**: 4択設計
   - **課題 (`index.html`)**: `renderStudy`（MCQ）と `renderLoopMcqCard` が回答前から問題文下に日本語訳（`mcq.ja`）を露出しており、英語文脈や語法判断を経ずに訳語照合で正答できてしまう。また `renderLoopMcqCard` の `handleChoice` には誤答時のセッション内再テストキュー追加がなく、誤った誘惑選択肢による干渉を同一セッション内で上書き修正できない。
   - **対象ファイル**: `index.html`, `sw.js`
-  - **対象シンボル**: `renderStudy`, `renderLoopMcqCard`, `buildThreeStepHints`, `renderStepHintsSectionHtml`
+  - **対象シンボル**: `buildInitialState`, `normalizeStateObj`, `renderStudy`, `renderLoopTab`, `renderLoopMcqCard`, `buildThreeStepHints`, `renderStepHintsSectionHtml`
   - **実装仕様**:
     - Study MCQ と Loop MCQ の双方で、選択確定前は `.mcq-stem-ja` を隠蔽し（手動ヒント要求時または選択後のフィードバック枠にのみ表示）、英語文脈からの検索を強制する。
     - `renderLoopMcqCard` の `handleChoice` で `!isCorrect` の場合、元 `deckEntry` の B2 重複採点ガードを侵害しない独立エントリ（`{ wid: w.id, fmt: "mcq", clozeItem: deckEntry.clozeItem || null, isRetry: true }`）を数問後（例: `idx + 4`）に挿入し、セッション内再テスト上限を設ける（回答時は #1 の `sameSessionRepeat` で `reps` 重複防止）。
@@ -184,19 +186,19 @@
     - Roediger, H. L., & Marsh, E. J. (2005). [The positive and negative consequences of multiple-choice testing](https://pubmed.ncbi.nlm.nih.gov/16248758/). *Journal of Experimental Psychology: Learning, Memory, and Cognition*, 31(5), 1155–1159.
     - Butler, A. C., & Roediger, H. L. (2008). [Feedback enhances the positive effects and reduces the negative effects of multiple-choice testing](https://pubmed.ncbi.nlm.nih.gov/18491500/). *Memory & Cognition*, 36(3), 604–616.
 
-- [ ] **#8 [pending] `tab-study`（`auto`/`patterns`/`weak`）への `interleaveWords` 適用、類義語比較の既習後弁別フェーズ推奨化、Leech 閾値統一（3回or4回）＋自動退避＆フック工房誘導**
+- [x] **#8 [completed] `tab-study`（`auto`/`patterns`/`weak`）への `interleaveStudyQueue` 適用、類義語比較の既習後弁別フェーズ推奨化、Leech 閾値統一（`LEECH_THRESHOLD = 3`）＋自動退避＆フック工房誘導**
   - **優先度**: `medium` ｜ **カテゴリ**: 干渉・難語
-  - **課題 (`index.html`)**: (1) `buildQueue`（`auto`/`patterns`/`weak`）が `interleaveWords` を呼ばず類似型・意味グループが連続出題されやすい。(2) Study 待機画面が学習前の段階から類義語グループ比較を促している。(3) Leech 基準が `lapses >= 4`（`renderStudy`, `renderWordList`, `#filterStatus`）と `lapses >= 3`（`renderSchedule`, `selectLoopCandidates`, `renderLoopControlsUI`）で分裂しており、自動退避（キュー隔離）や記憶フック工房への直接導線がない。
+  - **課題 (`index.html`)**: (1) `buildQueue`（`auto`/`patterns`/`weak`）が交差配置を行わず類似型・意味グループが連続出題されやすい。(2) Study 待機画面が学習前の段階から類義語グループ比較を促している。(3) Leech 基準が `lapses >= 4`（`renderStudy`, `renderWordList`, `#filterStatus`）と `lapses >= 3`（`renderSchedule`, `selectLoopCandidates`, `renderLoopControlsUI`）で分裂しており、自動退避（キュー隔離）や記憶フック工房への直接導線がない。
   - **対象ファイル**: `index.html`, `sw.js`
-  - **対象シンボル**: `interleaveWords`, `buildQueue`, `getDueItems`, `getTotalDueCount`, `renderStudy`, `submitGrade`, `renderSynonyms`, `renderSchedule`, `renderWordList`, `selectLoopCandidates`, `renderLoopControlsUI`, `openWordModal`
+  - **対象シンボル**: `LEECH_THRESHOLD`, `studySigOf`, `interleaveStudyQueue`, `buildQueue`, `getDueItems`, `getTotalDueCount`, `previewNext`, `renderStudy`, `submitGrade`, `renderSynonyms`, `renderSchedule`, `renderWordList`, `selectLoopCandidates`, `renderLoopControlsUI`, `openLeechWorkshop`, `renderHookWorkshopCard`, `openWordModal`
   - **実装仕様**:
-    - `buildQueue` の `auto`（選択済み80語の適応モード保持交差配列）、`patterns`、`weak` に `interleaveWords` を適用する。
-    - Study 待機画面・`tab-synonyms` の誘導表現を「未習語の一括暗記」ではなく「既習後の混同弁別フェーズ」へ改め、既習・弱点を含むグループの弁別導線を強化する。
-    - 単一定数 `LEECH_THRESHOLD` を定義して全画面・全フィルタの判定と表示ラベルを統一し、到達時に `leechSuspended` フラグで通常 `getDueItems` から自動退避しつつ、周回 Round 2（`workshop`）へワンタップ送出・フック登録後に復帰できる導線を実装する。
+    - `studySigOf` と優先度保持交差ヘルパー `interleaveStudyQueue` を追加し、`buildQueue` の `auto`（選択済み最大80語の適応モード保持交差配列、バックログ時は lookahead=4）・`patterns`・`weak` に適用する。
+    - Study 待機画面・`tab-synonyms` の誘導表現を「既習後の混同弁別フェーズ」へ改め、`#synCatBar` の `learned` フィルタと既習数バッジで弁別導線を強化する。
+    - 単一定数 `LEECH_THRESHOLD = 3` を定義して全画面・全フィルタの判定と表示ラベルを統一し、確定保存時（`autoSuspendLeech: true`）に `leechSuspended` フラグで通常 `getDueItems` / `getTotalDueCount` / 7日予測から自動退避しつつ、`openLeechWorkshop` でフック工房（`workshop`）へワンタップ送出・解除ボタン（再退避猶予付き）で復帰できる導線を実装する。
   - **受入基準**:
-    - `buildQueue('auto'|'patterns'|'weak')` が `interleaveWords` により同一意味グループ・動詞型シグネチャの連続を最小化すること。
+    - `buildQueue('auto'|'patterns'|'weak')` が `interleaveStudyQueue` により同一意味グループ・動詞型シグネチャの連続を最小化すること。
     - `tab-study` と `tab-synonyms` のガイドが既習後弁別フェーズとして整合していること。
-    - 全タブ・フィルタ・バッジの Leech 閾値が単一定数 `LEECH_THRESHOLD` に統一されていること。
+    - 全タブ・フィルタ・バッジの Leech 閾値が単一定数 `LEECH_THRESHOLD = 3` に統一されていること。
     - Leech 到達カードが通常復習キューから退避され、UI からフック工房（`workshop`）へ直接遷移し解除できること。
   - **根拠文献**:
     - Brunmair, M., & Richter, T. (2019). [Similarity matters: A meta-analysis of interleaved learning and its moderators](https://pubmed.ncbi.nlm.nih.gov/31556629/). *Psychological Bulletin*, 145(11), 1029–1052.

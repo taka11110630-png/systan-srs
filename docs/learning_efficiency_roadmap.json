@@ -1,7 +1,7 @@
 {
   "project": "systan-srs",
   "title": "systan-srs 学習効率最適化ロードマップ（Phase 1–3 / 全14項目）",
-  "updated_at": "2026-12-04T09:58:00Z",
+  "updated_at": "2026-12-04T10:50:00Z",
   "byo_policy": "Strict BYO (Bring Your Own Data): zero copyrighted vocabulary, textbook sentences, or private word lists are included in this document. All specifications reference PWA source symbols, FSRS-5 equations, UI flows, and peer-reviewed cognitive science literature only.",
   "execution_order": [
     "Phase 1 (#1, #2, #3, #6, #9): FSRS-5の同日復習・検索努力・想起速度基準・試験前負荷分散・ファジングを先に確立する。",
@@ -28,9 +28,24 @@
     {
       "phase": 2,
       "name": "Phase 2: 産出検索強化・渋滞耐性・4択設計・干渉＆難語運用",
-      "status": "pending",
+      "status": "completed",
       "description": "白紙記述の任意タイピング照合とreps>=2早期移行・en2jp α分離、バックログ時の想起確率降順切替、4択訳の回答前非表示＆周回MCQ再テスト、tab-studyのInterleaving＆Leech統一退避を実装する。",
-      "item_ids": [4, 5, 7, 8]
+      "item_ids": [4, 5, 7, 8],
+      "verification": {
+        "command": "python3 tests/run_e2e.py --tier all",
+        "result": "90 passed, 1 skipped (optional external private pack T4_08 absent), 0 failed",
+        "tests": [
+          "tests/test_tier1_features.py::test_T1_53_phase2_learning_efficiency_improvements",
+          "tests/test_tier1_features.py::test_T1_22_ext_cloze_national_delivers_only_national_questions",
+          "tests/test_tier1_features.py::test_T1_25_common_and_march_level_filters",
+          "tests/test_tier3_interactions.py::test_T3_01_level_times_family_filter_and_interleaving",
+          "tests/test_tier3_interactions.py::test_T3_02_timer_off_times_4step_spiral_skips_round2_to_round3_and_4",
+          "tests/test_tier3_interactions.py::test_T3_07_duplicate_upsert_updates_why_and_level_without_inflation",
+          "tests/test_tier3_interactions.py::test_T3_08_legacy_family_aliases_normalize_to_canonical_filters",
+          "tests/test_tier3_interactions.py::test_T3_10_unmarked_stage3_stage5_words_drillable_via_ext_cloze_national"
+        ],
+        "sw_cache_version": "systan-srs-shell-v11"
+      }
     },
     {
       "phase": 3,
@@ -149,13 +164,18 @@
       "priority": "high",
       "category": "産出検索",
       "title": "白紙記述（free_recall / pat_cloze）の任意タイピング入力・自動照合追加、reps >= 2 からの早期産出移行、en2jp の FSRS_MODE_ALPHA 分離引下げ",
-      "status": "pending",
+      "status": "completed",
       "problem": "現状の free_recall・pat_cloze・周回 ja2en にはテキスト入力欄がなく、心内想起（covert retrieval）のみで自己採点するためスペルや前置詞・型の取りこぼしを客観検証できない。また selectAdaptiveCardMode は free_recall 移行に reps >= 4 && s >= 14 を要求し、en2jp も FSRS_MODE_ALPHA.fill_in_blank (0.85) を共有しているため受動再認だけで長期安定性が過大評価される。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
         "FSRS_MODE_ALPHA",
+        "getStudyTargetTimeSec",
         "selectAdaptiveCardMode",
         "previewNext",
+        "normalizeRecallText",
+        "levenshteinDist",
+        "evaluateTypedRecall",
+        "renderTypedRecallFeedbackHtml",
         "renderStudy",
         "revealCard",
         "submitGrade",
@@ -200,10 +220,11 @@
       "priority": "medium",
       "category": "渋滞耐性",
       "title": "バックログ時（totalDueCount > 80）の出題順を Descending Retrievability（想起確率降順）へ自動切替",
-      "status": "pending",
+      "status": "completed",
       "problem": "getDueItems(limit = 80) は常に overdueRatio 降順（最も期限超過が大きい＝想起確率が低い語が先頭）でソートして上位80語を切り出す。そのため未消化バックログが80語を超えると、忘れかけた難語に時間を奪われて残りカードが連鎖的に期限切れになる。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
+        "computeCardRetrievability",
         "getTotalDueCount",
         "getDueItems",
         "buildQueue",
@@ -265,11 +286,14 @@
       "priority": "medium",
       "category": "4択設計",
       "title": "4択問題の日本語訳を回答前非表示（ヒント／回答後表示）化＋周回MCQ誤答時のセッション内再テストキュー追加",
-      "status": "pending",
+      "status": "completed",
       "problem": "renderStudy（cardMode === 'mcq'）と renderLoopMcqCard が回答前から問題文直下に日本語訳（mcq.ja）を表示しており、英語文脈や語法パターンを読まずに訳語一致で解けてしまう。また Study や Loop フラッシュカードには誤答時のセッション内遅延再テスト（splice）がある一方、renderLoopMcqCard の handleChoice には誤答再テストがなく誤った誘惑選択肢の記憶干渉（negative testing effect）をその場で上書きできない。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
+        "buildInitialState",
+        "normalizeStateObj",
         "renderStudy",
+        "renderLoopTab",
         "renderLoopMcqCard",
         "buildThreeStepHints",
         "renderStepHintsSectionHtml"
@@ -303,15 +327,18 @@
       "phase": 2,
       "priority": "medium",
       "category": "干渉・難語",
-      "title": "tab-study（auto/patterns/weak）への interleaveWords 適用、類義語比較の既習後弁別フェーズ推奨化、Leech 閾値統一（3回or4回）＋自動退避＆フック工房誘導",
-      "status": "pending",
-      "problem": "1) buildQueue（auto / patterns / weak）が interleaveWords を使わず番号・優先度順のまま並べるため類似型・同一意味グループ語が連続しやすい。2) Study 待機画面が「先に意味グループ＆型を見る」を新規学習前にも推奨しており意味クラスター干渉を招きうる。3) Leech 判定が renderStudy / renderWordList（lapses >= 4）と renderSchedule / selectLoopCandidates / renderLoopControlsUI（lapses >= 3）で分裂しており、自動退避（通常キューからの隔離）や記憶フック工房への直接誘導がない。",
+      "title": "tab-study（auto/patterns/weak）への interleaveStudyQueue 適用、類義語比較の既習後弁別フェーズ推奨化、Leech 閾値統一（LEECH_THRESHOLD = 3）＋自動退避＆フック工房誘導",
+      "status": "completed",
+      "problem": "1) buildQueue（auto / patterns / weak）が交差配置を使わず番号・優先度順のまま並べるため類似型・同一意味グループ語が連続しやすい。2) Study 待機画面が「先に意味グループ＆型を見る」を新規学習前にも推奨しており意味クラスター干渉を招きうる。3) Leech 判定が renderStudy / renderWordList（lapses >= 4）と renderSchedule / selectLoopCandidates / renderLoopControlsUI（lapses >= 3）で分裂しており、自動退避（通常キューからの隔離）や記憶フック工房への直接誘導がない。",
       "target_files": ["index.html", "sw.js"],
       "target_symbols": [
-        "interleaveWords",
+        "LEECH_THRESHOLD",
+        "studySigOf",
+        "interleaveStudyQueue",
         "buildQueue",
         "getDueItems",
         "getTotalDueCount",
+        "previewNext",
         "renderStudy",
         "submitGrade",
         "renderSynonyms",
@@ -319,13 +346,15 @@
         "renderWordList",
         "selectLoopCandidates",
         "renderLoopControlsUI",
+        "openLeechWorkshop",
+        "renderHookWorkshopCard",
         "openWordModal"
       ],
-      "implementation_spec": "1) buildQueue の auto・patterns・weak モードで生成キューへ interleaveWords を適用し（auto は getDueItems で抽出した最大80語に対し各カードの adaptive cardMode 情報を保持したまま交差配列）、同一動詞型や同一意味グループの連続出題を避ける。2) Study 待機画面・完了画面と tab-synonyms の文言・導線を見直し、未習段階での意味グループまとめ暗記ではなく「初回学習後の混同弁別フェーズ」として比較演習を推奨（既習/弱点語を含むグループの強調フィルタを追加）。3) 単一定数 LEECH_THRESHOLD（例: 4 または 3、全箇所統一）を導入し、renderStudy・renderSchedule・renderWordList・selectLoopCandidates・UI ラベルの閾値を統一する。さらに lapses >= LEECH_THRESHOLD 到達時にカードを自動退避（c.leechSuspended = true、通常 getDueItems / getTotalDueCount から除外）して通知し、Schedule/Study/Explorer からワンタップで周回 Round 2（fmt: 'workshop'）へ誘導し、フック作成や手動復帰で解除できる導線を実装する。",
+      "implementation_spec": "1) studySigOf と優先度保持交差ヘルパー interleaveStudyQueue(items, getWord, maxLookahead) を追加し、buildQueue の auto（バックログ時は lookahead=4、通常時は 12、各カードの adaptive cardMode を保持）・patterns・weak（lookahead=12）へ適用して同一動詞型や同一意味グループの連続出題を避ける。2) Study 待機画面（#goSynBeforeStart）と tab-synonyms の文言・導線を見直し、「既習後の混同弁別フェーズ」として比較演習を推奨、#synCatBar に既習・弱点語を含むグループフィルタ（learned）と既習数バッジを追加する。3) 単一定数 LEECH_THRESHOLD = 3 を導入し、renderStudy・renderSchedule・renderWordList・#filterStatus・selectLoopCandidates・renderLoopControlsUI の閾値とラベルを統一する。確定コミットパスのみ opts.autoSuspendLeech: true を渡して到達時に c.leechSuspended = true で通常 getDueItems / getTotalDueCount / 7日予測から自動退避し、Study / Schedule から openLeechWorkshop 経由でフック工房（workshop）へワンタップ遷移、フック工房・Word Modal の復帰ボタンで解除（leechReleasedAtLapses + 2 の再退避猶予付き）できる導線を実装する。",
       "acceptance_criteria": [
-        "buildQueue('auto')・buildQueue('patterns')・buildQueue('weak') が interleaveWords を経由し、可能な限り同一意味グループ・同一動詞型の連続出題を避けること。",
+        "buildQueue('auto')・buildQueue('patterns')・buildQueue('weak') が interleaveStudyQueue を経由し、可能な限り同一意味グループ・同一動詞型の連続出題を避けること。",
         "tab-study 待機画面および tab-synonyms の UI 導線が「既習後の弁別フェーズ」として位置づけられていること。",
-        "Leech 判定閾値が単一定数 LEECH_THRESHOLD に統一され、tab-study・tab-schedule・tab-explorer・tab-loop 間で回数の不整合がないこと。",
+        "Leech 判定閾値が単一定数 LEECH_THRESHOLD = 3 に統一され、tab-study・tab-schedule・tab-explorer・tab-loop 間で回数の不整合がないこと。",
         "LEECH_THRESHOLD 到達時にカードが自動退避されて通常復習キューを詰まらせず、UI から周回フック工房（workshop）へ直接遷移して復帰できること。"
       ],
       "citations": [

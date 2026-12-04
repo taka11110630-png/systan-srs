@@ -651,6 +651,33 @@
       box-shadow: 0 -4px 14px rgba(0,0,0,0.08);
     }
   }
+
+  /* Typed Overt Recall Input & Feedback (Phase 2 #4) */
+  .typed-recall-wrap {
+    margin: 14px auto 4px; max-width: 460px; width: 100%;
+    display: flex; flex-direction: column; gap: 5px; text-align: left;
+  }
+  .typed-recall-input {
+    width: 100%; font-size: 16px; font-weight: 700; text-align: center;
+    padding: 10px 14px; border-radius: 11px;
+    background: var(--surface-2); color: var(--ink);
+    border: 2px solid var(--border);
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .typed-recall-input:focus { border-color: var(--accent); background: var(--surface); }
+  .typed-recall-input:disabled { opacity: 0.78; cursor: default; }
+  .typed-recall-hint { font-size: 11.5px; color: var(--ink-muted); text-align: center; }
+  .typed-recall-fb {
+    border-radius: 11px; padding: 10px 14px; font-size: 13.5px;
+    border: 1px solid var(--border); background: var(--surface-2);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .typed-recall-fb.exact { background: var(--ok-bg); border-color: var(--ok-fg); color: var(--ok-fg); }
+  .typed-recall-fb.partial,
+  .typed-recall-fb.word_only { background: var(--tri-bg); border-color: var(--tri-fg); color: var(--tri-fg); }
+  .typed-recall-fb.close { background: rgba(234, 88, 12, 0.11); border-color: #ea580c; color: #c2410c; }
+  [data-theme="dark"] .typed-recall-fb.close { background: rgba(251, 146, 60, 0.15); border-color: #fb923c; color: #fdba74; }
+  .typed-recall-fb.mismatch { background: var(--x-bg); border-color: var(--x-fg); color: var(--x-fg); }
 </style>
 </head>
 <body>
@@ -950,14 +977,15 @@
     <div class="card stack">
       <div class="row space-between">
         <div>
-          <h2 style="margin:0; font-size:17px;">🔗 意味が似た単語グループ ＆ 単語の型（語法）</h2>
-          <div class="muted" style="font-size:13px;">似ている意味の単語をまとめて整理し、<code>mention O</code> や <code>provide A with B</code> のような<strong>単語の型</strong>をセットで覚えられます。</div>
+          <h2 style="margin:0; font-size:17px;">🔗 意味が似た単語グループ ＆ 単語の型（既習後の弁別フェーズ）</h2>
+          <div class="muted" style="font-size:13px;"><strong>まず個別カードで各語のコアイメージ・型を定着させてから</strong>、混同しやすい類義語や動詞の型（<code>mention O</code> と <code>explain O to 人</code> / <code>provide A with B</code> 等）を<strong>既習後に弁別整理</strong>するための画面です。</div>
         </div>
       </div>
       <div class="row" style="gap:8px;">
         <input id="synSearch" type="search" placeholder="意味・単語・型（例: mention, judging, to V, 要求）で検索..." style="flex:1; min-width:220px;" />
         <div class="mode-bar" id="synCatBar">
           <button class="mode-pill active" data-cat="all">すべて</button>
+          <button class="mode-pill" data-cat="learned">既習・弱点あり（弁別推奨）</button>
           <button class="mode-pill" data-cat="動詞">動詞</button>
           <button class="mode-pill" data-cat="名詞">名詞</button>
           <button class="mode-pill" data-cat="形容詞">形容詞</button>
@@ -986,7 +1014,7 @@
       <div class="forecast-grid" id="forecastChart"></div>
       <div class="muted" style="font-size:12px; background:var(--surface-2); padding:10px 12px; border-radius:10px;">
         <strong>FSRS × 検索強度ルール</strong>:
-        <span class="badge ok">Good / Easy</span> 安定性Sをモード係数(4択0.6 / 穴埋め0.85 / 白紙記述1.2)で補正 ／
+        <span class="badge ok">Good / Easy</span> 安定性Sをモード係数(英→日0.65 / 4択0.6 / 穴埋め0.85 / 白紙記述1.2)で補正 ／
         <span class="badge tri">Hard</span> 粘って想起（ヒント≥2 or 時間&gt;1.5倍） ／
         <span class="badge x">Again</span> 3〜5枚後に遅延再テスト
       </div>
@@ -1005,7 +1033,10 @@
       <div style="border-top:1px solid var(--border); padding-top:12px;">
         <div class="row space-between" style="margin-bottom:8px;">
           <div style="font-size:13px; font-weight:700;">🩸 要注意問題（Leech: lapses ≥ 3）</div>
-          <button id="fsrsDrillLeechBtn" class="primary" style="font-size:12px; padding:5px 12px;" disabled>ワンタップ再演習</button>
+          <div class="row" style="gap:6px;">
+            <button id="fsrsLeechWorkshopBtn" data-testid="schedule-leech-workshop-btn" class="ghost" style="font-size:12px; padding:5px 10px;" disabled>🧩 フック工房で救済</button>
+            <button id="fsrsDrillLeechBtn" class="primary" style="font-size:12px; padding:5px 12px;" disabled>ワンタップ再演習</button>
+          </div>
         </div>
         <div id="fsrsLeechList" class="stack" style="gap:6px;"></div>
       </div>
@@ -1075,7 +1106,7 @@
             <option value="weak">教材×/△</option>
             <option value="errtag">⚠️ 誤答・想起遅延タグ付</option>
             <option value="hooks">語源・語呂フック付</option>
-            <option value="leech">🩸 Leech (4回以上ミス)</option>
+            <option value="leech">🩸 Leech (3回以上ミス・退避)</option>
             <option value="due">今日が復習日</option>
             <option value="note">自分メモあり</option>
           </select>
@@ -1437,7 +1468,7 @@ const EMBEDDED_BUNDLE = null;
     });
     return {
       version: 2, seededOn: todayStr(0), cards, customWords: [], daily: {},
-      oneHourTargetTs: 0, showConfusable: false, adaptiveApplied: true,
+      oneHourTargetTs: 0, showConfusable: false, adaptiveApplied: true, loopMcqRetry: true,
       autoHint: { enabled: false, intervalSec: 5 },
       userHooks: {}, latLog: {}, errTags: {},
       latThresholds: JSON.parse(JSON.stringify(DEFAULT_LAT_THRESHOLDS))
@@ -1706,6 +1737,7 @@ const EMBEDDED_BUNDLE = null;
     if (typeof s.showConfusable !== "boolean") s.showConfusable = false;
     if (typeof s.quizOnlyMode !== "boolean") s.quizOnlyMode = false;
     if (typeof s.adaptiveApplied !== "boolean") s.adaptiveApplied = true;
+    if (typeof s.loopMcqRetry !== "boolean") s.loopMcqRetry = true;
     if (!s.updatedAt) s.updatedAt = 0;
     if (!s.userHooks || typeof s.userHooks !== "object" || Array.isArray(s.userHooks)) s.userHooks = {};
     if (!s.latLog || typeof s.latLog !== "object" || Array.isArray(s.latLog)) s.latLog = {};
@@ -2028,10 +2060,12 @@ const EMBEDDED_BUNDLE = null;
   const FSRS_W = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
   const FSRS_MODE_ALPHA = {
     multiple_choice: 0.6,
+    recognition: 0.65,
     fill_in_blank: 0.85,
     free_recall: 1.2
   };
   const FSRS_GRADE_NUM = { x: 1, tri: 2, ok: 3, easy: 4 };
+  const LEECH_THRESHOLD = 3;
 
   function getFsrsSettings() {
     if (!state.fsrsSettings || typeof state.fsrsSettings !== "object") {
@@ -2062,6 +2096,22 @@ const EMBEDDED_BUNDLE = null;
     const factor = 19 / 81;
     const iv = (s / factor) * (Math.pow(r, -1 / 0.5) - 1);
     return Math.max(1, Math.round(iv));
+  }
+
+  function computeCardRetrievability(c, nowTs = Date.now()) {
+    if (!c) return 0;
+    const s = (c.fsrsS && c.fsrsS > 0) ? c.fsrsS : Math.max(0.5, c.iv || 1);
+    let elapsedDays;
+    if (c.lastReviewTs) {
+      elapsedDays = Math.max(0, (nowTs - c.lastReviewTs) / DAY_MS);
+    } else if (typeof c.due === "number") {
+      elapsedDays = (c.iv || 1) + Math.max(0, (nowTs - c.due) / DAY_MS);
+    } else if (typeof c.due === "string" && c.due) {
+      elapsedDays = (c.iv || 1) + Math.max(0, dateDiffDays(todayStr(0), c.due));
+    } else {
+      elapsedDays = c.iv || 1;
+    }
+    return Math.pow(1 + (19 / 81) * (elapsedDays / Math.max(0.1, s)), -0.5);
   }
 
   function applyFsrsFuzz(ivDays) {
@@ -2103,7 +2153,7 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function getStudyTargetTimeSec(cardMode) {
-    if (cardMode === "en2jp" || cardMode === "en2ja") {
+    if (cardMode === "en2jp" || cardMode === "en2ja" || cardMode === "recognition") {
       const fastMs = getLatThresholds("en2ja").fast || 2000;
       return Math.max(1.5, +((fastMs / 1000) / 0.8).toFixed(2)); // default 2.5s -> Easy <=2.0s, Good <=3.75s
     }
@@ -2173,13 +2223,17 @@ const EMBEDDED_BUNDLE = null;
       } else {
         sForget = FSRS_W[0];
       }
+      const nextLapses = (c.lapses || 0) + 1;
+      const releasedAt = Number(c.leechReleasedAtLapses || 0);
+      const shouldSuspend = Boolean(c.leechSuspended) || (Boolean(opts.autoSuspendLeech) && nextLapses >= LEECH_THRESHOLD && (releasedAt === 0 || nextLapses >= releasedAt + 2));
       const regrad = c.iv > 0 ? clamp(Math.round(c.iv * 0.25), 3, 7) : 3;
       return {
         label: "10分後 (再テスト)",
         next: {
           ...c, st: "relearning", step: 0, regradIv: regrad,
           ef: Math.max(1.50, +((c.ef || 2.3) - 0.20).toFixed(2)),
-          lapses: (c.lapses || 0) + 1, streakFast: 0, lastGrade: "x",
+          lapses: nextLapses, streakFast: 0, lastGrade: "x",
+          leechSuspended: shouldSuspend,
           due: todayStr(0), dueTs: Date.now() + 10 * MIN_MS,
           fsrsS: sForget, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall: false,
           ...(introducedOn ? { introducedOn } : {})
@@ -2278,23 +2332,31 @@ const EMBEDDED_BUNDLE = null;
     let cnt = 0;
     for (const w of allWords) {
       const c = state.cards[w.id];
-      if (c && c.st !== "new" && isDueToday(c)) cnt++;
+      if (c && c.st !== "new" && !c.leechSuspended && isDueToday(c)) cnt++;
     }
     return cnt;
   }
   function getDueItems(limit = 80) {
+    const nowTs = Date.now();
     const t = todayStr(0), due = [];
     for (const w of allWords) {
       const c = state.cards[w.id];
-      if (!c || c.st === "new") continue;
+      if (!c || c.st === "new" || c.leechSuspended) continue;
       if (isDueToday(c)) {
-        const overdueDays = c.due ? Math.max(0, dateDiffDays(t, c.due)) : 0;
+        const overdueDays = typeof c.due === "number"
+          ? Math.max(0, (nowTs - c.due) / DAY_MS)
+          : (c.due ? Math.max(0, dateDiffDays(t, c.due)) : 0);
         const overdueRatio = overdueDays / Math.max(1, c.iv || 1);
         const lapses = c.lapses || 0;
-        due.push({ w, c, overdueRatio, lapses });
+        const retrievability = computeCardRetrievability(c, nowTs);
+        due.push({ w, c, overdueRatio, lapses, retrievability });
       }
     }
-    due.sort((a, b) => (b.overdueRatio - a.overdueRatio) || (b.lapses - a.lapses));
+    if (due.length > 80) {
+      due.sort((a, b) => (b.retrievability - a.retrievability) || (a.overdueRatio - b.overdueRatio) || (a.lapses - b.lapses));
+    } else {
+      due.sort((a, b) => (b.overdueRatio - a.overdueRatio) || (b.lapses - a.lapses));
+    }
     return limit > 0 ? due.slice(0, limit) : due;
   }
 
@@ -2346,17 +2408,46 @@ const EMBEDDED_BUNDLE = null;
     if (reps >= 3 && s >= 7) {
       return { cardMode: "mcq", adaptiveTier: 2, adaptiveLabel: "📝 応用Lv.2 実戦4択" };
     }
-    // 📐 / 🧩 応用Lv.1: 型あり語は「型穴埋め」優先、型なし語は「フレーズ穴埋め」
-    if (reps >= 2 && s >= 3) {
+    // 📐 / 🧩 / 🔥 応用Lv.1: 早期産出移行（型穴埋め → 穴埋め → 白紙記述、受動4択へ落とさない）
+    if (reps >= 2 && s >= 2) {
       if (getPrimaryVerbPattern(w)) {
         return { cardMode: "pat_cloze", adaptiveTier: 1, adaptiveLabel: "📐 応用Lv.1 型穴埋め" };
       }
       if (canBuildClozeForWord(w)) {
         return { cardMode: "cloze", adaptiveTier: 1, adaptiveLabel: "🧩 応用Lv.1 穴埋め" };
       }
-      return { cardMode: "mcq", adaptiveTier: 2, adaptiveLabel: "📝 応用Lv.2 実戦4択" };
+      return { cardMode: "free_recall", adaptiveTier: 1, adaptiveLabel: "🔥 応用Lv.1 白紙記述" };
     }
     return { cardMode: "en2jp", adaptiveTier: 0, adaptiveLabel: "🌱 基本" };
+  }
+
+  function studySigOf(w) {
+    if (!w) return "";
+    const vf = classifyVerbFamilies(w);
+    if (vf.length) return "vf:" + vf[0];
+    if (w.sg && w.sg.length) return "sg:" + w.sg[0];
+    return "";
+  }
+  function interleaveStudyQueue(items, getWord, maxLookahead = 12) {
+    if (!items || items.length <= 2) return [...(items || [])];
+    const pool = [...items];
+    const result = [];
+    let lastSig = "";
+    while (pool.length) {
+      let idx = 0;
+      if (lastSig) {
+        const win = Math.min(pool.length, maxLookahead);
+        const found = pool.slice(0, win).findIndex(it => {
+          const sig = studySigOf(getWord(it));
+          return sig === "" || sig !== lastSig;
+        });
+        if (found >= 0) idx = found;
+      }
+      const picked = pool.splice(idx, 1)[0];
+      lastSig = studySigOf(getWord(picked));
+      result.push(picked);
+    }
+    return result;
   }
 
   function buildQueue(mode, customList = null, label = "") {
@@ -2376,9 +2467,10 @@ const EMBEDDED_BUNDLE = null;
       renderStudy(); return;
     }
     if (mode === "auto") {
+      const isBacklog = getTotalDueCount() > 80;
       const dueList = getDueItems(80);
       const poolWords = dueList.map(d => d.w);
-      sessionQueue = dueList.map(d => {
+      const entries = dueList.map(d => {
         const ad = selectAdaptiveCardMode(d.w, d.c);
         return {
           id: d.w.id,
@@ -2388,15 +2480,17 @@ const EMBEDDED_BUNDLE = null;
           ...(ad.cardMode === "mcq" ? { mcqObj: buildStudyMcqForWord(d.w, poolWords) } : {})
         };
       });
+      sessionQueue = interleaveStudyQueue(entries, it => wordsMap.get(it.id), isBacklog ? 4 : 12);
     } else if (mode === "new10" || mode === "new50") {
       const lim = mode === "new10" ? 10 : 50;
       sessionQueue = allWords.filter(w => (!state.cards[w.id] || state.cards[w.id].st === "new") && w.s !== 5).slice(0, lim).map(w => ({ id: w.id, cardMode: "en2jp" }));
     } else if (mode === "patterns") {
       const pats = allWords.filter(w => w.pt && w.pt.length && w.s <= 2);
       const sorted = pats.sort((a, b) => ((b.mk==="x"||b.mk==="tri")?1:0) - ((a.mk==="x"||a.mk==="tri")?1:0));
-      sessionQueue = sorted.slice(0, 35).map(w => ({ id: w.id, cardMode: "en2jp" }));
+      sessionQueue = interleaveStudyQueue(sorted.slice(0, 35), w => w, 12).map(w => ({ id: w.id, cardMode: "en2jp" }));
     } else if (mode === "weak") {
-      sessionQueue = allWords.filter(w => w.mk === "x" || w.mk === "tri" || (state.cards[w.id] && state.cards[w.id].lapses >= 2)).slice(0, 40).map(w => ({ id: w.id, cardMode: "en2jp" }));
+      const weakSlice = allWords.filter(w => w.mk === "x" || w.mk === "tri" || (state.cards[w.id] && state.cards[w.id].lapses >= 2)).slice(0, 40);
+      sessionQueue = interleaveStudyQueue(weakSlice, w => w, 12).map(w => ({ id: w.id, cardMode: "en2jp" }));
     } else if (mode === "free_recall") {
       sessionQueue = allWords.filter(w => w.s <= 3).slice(0, 30).map(w => ({ id: w.id, cardMode: "free_recall" }));
     } else if (mode === "stage5") {
@@ -2406,6 +2500,138 @@ const EMBEDDED_BUNDLE = null;
       sessionQueue = pool.slice(0, 30).map(w => ({ id: w.id, cardMode: "cloze" }));
     }
     renderStudy();
+  }
+
+  // --- Overt Typed Recall Helpers (Phase 2 #4) ---
+  const KEY_PAT_PARTICLES = ["to", "with", "of", "from", "as", "for", "about", "into", "on", "in", "at", "against", "ing", "that"];
+  function normalizeRecallText(str) {
+    return String(str || "")
+      .replace(/\u3000/g, " ")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^[.,!?;:'"「」『』、。]+|[.,!?;:'"「」『』、。]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  function canonRecallPat(normStr) {
+    return String(normStr || "")
+      .replace(/\bto\s+v\b/g, "to do")
+      .replace(/(?:\bv|~)ing\b/g, "__ing__")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  function levenshteinDist(a, b) {
+    const s = String(a || ""), t = String(b || "");
+    const m = s.length, n = t.length;
+    if (!m) return n;
+    if (!n) return m;
+    const dp = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      let prev = dp[0];
+      dp[0] = i;
+      for (let j = 1; j <= n; j++) {
+        const tmp = dp[j];
+        const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+        dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+        prev = tmp;
+      }
+    }
+    return dp[n];
+  }
+  function evaluateTypedRecall(rawInput, w, cardMode) {
+    if (!rawInput || !rawInput.trim() || !w) return null;
+    const normInput = normalizeRecallText(rawInput);
+    const canonInput = canonRecallPat(normInput);
+    const normWord = normalizeRecallText(w.w);
+    const skels = extractVerbSkeletons(w);
+    const primaryPat = getPrimaryVerbPattern(w);
+    const displaySkels = [];
+    const seenDisp = new Set();
+    for (const s of [primaryPat, ...skels]) {
+      const t = String(s || "").trim();
+      if (t && !seenDisp.has(t.toLowerCase())) {
+        seenDisp.add(t.toLowerCase());
+        displaySkels.push(t);
+      }
+    }
+    const rawLhsList = [];
+    for (const raw of (w.pt || [])) {
+      const trimmed = String(raw || "").trim();
+      if (!trimmed || /^(⚠️|★|Q:|⇔|＝|=)/.test(trimmed)) continue;
+      let lhs = trimmed.replace(/[（「][^）」]*[）」]/g, "").split(/[＝=]/)[0].trim();
+      lhs = lhs.replace(/[\u3040-\u309f\u30a0-\u30ff]+.*$/g, "").replace(/\s+/g, " ").replace(/^[ ・/.,]+|[ ・/.,]+$/g, "").trim();
+      if (lhs && /[A-Za-z]{2,}/.test(lhs)) rawLhsList.push(lhs);
+    }
+    const allPatSources = [...displaySkels, ...rawLhsList];
+    const normFullSkels = [];
+    const canonFullSkels = [];
+    for (const s of allPatSources) {
+      const ns = normalizeRecallText(s);
+      if (!ns) continue;
+      if (!normFullSkels.includes(ns)) normFullSkels.push(ns);
+      const cs = canonRecallPat(ns);
+      if (cs && !canonFullSkels.includes(cs)) canonFullSkels.push(cs);
+    }
+    const expectedDisplay = cardMode === "pat_cloze"
+      ? (displaySkels[0] || w.w)
+      : (skels.length ? skels.join(" / ") : w.w);
+
+    if (!normInput) {
+      return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
+    }
+
+    if (cardMode === "pat_cloze") {
+      const trailingCanon = [];
+      for (const ns of normFullSkels) {
+        if (normWord && ns.startsWith(normWord + " ")) {
+          const tail = canonRecallPat(ns.slice(normWord.length).trim());
+          if (tail && !trailingCanon.includes(tail)) trailingCanon.push(tail);
+        }
+      }
+      if (canonFullSkels.includes(canonInput) || trailingCanon.includes(canonInput)) {
+        return { status: "exact", label: "✅ 型完全一致！", input: rawInput.trim(), expected: expectedDisplay };
+      }
+      const targetBlob = normFullSkels.join(" ");
+      const hasParticle = (txt, p) => {
+        if (p === "ing") return /(?:~|\bv)ing\b|\bing\b/i.test(txt);
+        return new RegExp(`\\b${p}\\b`, "i").test(txt);
+      };
+      const sharedParticle = KEY_PAT_PARTICLES.some(p => hasParticle(targetBlob, p) && hasParticle(normInput, p));
+      if ((normWord && normInput === normWord) || sharedParticle) {
+        return { status: "partial", label: "🟡 一部一致・型を確認", input: rawInput.trim(), expected: expectedDisplay };
+      }
+      return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
+    }
+
+    const skelCanons = [];
+    for (const s of [...skels, ...rawLhsList]) {
+      const ns = normalizeRecallText(s);
+      const cs = canonRecallPat(ns);
+      if (cs && !skelCanons.includes(cs)) skelCanons.push(cs);
+    }
+    if (skelCanons.includes(canonInput)) {
+      return { status: "exact", label: "✅ 完全一致！", input: rawInput.trim(), expected: expectedDisplay };
+    }
+    if (normWord && normInput === normWord) {
+      if (skels.length === 0) {
+        return { status: "exact", label: "✅ 完全一致！", input: rawInput.trim(), expected: expectedDisplay };
+      }
+      return { status: "word_only", label: "🟡 単語スペル一致！型も確認", input: rawInput.trim(), expected: expectedDisplay };
+    }
+    if (normWord && normWord.length >= 4 && levenshteinDist(normInput, normWord) === 1) {
+      return { status: "close", label: "🟠 惜しい（1文字ズレ）", input: rawInput.trim(), expected: expectedDisplay };
+    }
+    return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
+  }
+  function renderTypedRecallFeedbackHtml(res) {
+    if (!res) return "";
+    return `<div class="typed-recall-fb ${esc(res.status)}" data-testid="typed-recall-feedback" data-status="${esc(res.status)}">
+      <div style="font-weight:800;">${esc(res.label)}</div>
+      <div style="font-size:12.5px; color:var(--ink);">
+        あなたの入力: <code class="mono">${esc(res.input)}</code> ｜ 正解目安: <strong class="mono">${esc(res.expected)}</strong>
+      </div>
+    </div>`;
   }
 
   // --- Flashcard Renderer ---
@@ -2496,7 +2722,7 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("statDue").textContent = totalDueCount;
     document.getElementById("statDueSub").textContent = totalDueCount === 0
       ? "今日の復習完了！"
-      : totalDueCount > 80 ? "優先80語を抽出（上限80語/日）" : "優先順・上限80語/日";
+      : totalDueCount > 80 ? "📉 想起確率降順（バックログ救済・上位80語）" : "優先順・上限80語/日";
     document.getElementById("statDone").textContent = today.done;
     const acc = today.done ? Math.round((today.ok/today.done)*100) : null;
     document.getElementById("statAcc").textContent = acc === null ? "即答率 --%" : `即答率 ${acc}% (レ${today.ok}/🔺${today.tri}/❌${today.x})`;
@@ -2558,6 +2784,7 @@ const EMBEDDED_BUNDLE = null;
     const focus = isQuizFocusMode("study");
     const area = getActiveHost("study");
     const metaEl = document.getElementById("queueMeta");
+    const suspendedLeeches = allWords.filter(wd => state.cards[wd.id] && state.cards[wd.id].leechSuspended);
 
     if (!sessionQueue.length || sessionIndex >= sessionQueue.length) {
       metaEl.textContent = "";
@@ -2568,6 +2795,7 @@ const EMBEDDED_BUNDLE = null;
         <p class="muted" style="margin:0; max-width:460px;">${dueLeft > 0 ? `今日の復習があと ${dueLeft}語 残っています。` : "今日の必須復習は完了です！1時間タイマーを押すか、意味グループ確認・新規10語へ進めます。"}</p>
         <div class="row" style="justify-content:center; margin-top:6px;">
           ${dueLeft > 0 ? `<button class="primary" id="eResume">残りの復習を準備 (${dueLeft})</button>` : ""}
+          ${suspendedLeeches.length ? `<button id="studyLeechWorkshopBtn" data-testid="leech-workshop-btn" class="ghost" style="color:var(--x-fg); font-weight:700;">🩸 退避中のLeech (${suspendedLeeches.length}語) をフック工房で救済 →</button>` : ""}
           <button class="primary" id="eNew10">＋ 新規 10語を準備</button>
           <button id="eNew50">＋ 新規 50語を準備</button>
           <button id="eSyn">🔗 意味グループ＆型を見る</button>
@@ -2575,6 +2803,7 @@ const EMBEDDED_BUNDLE = null;
         </div>
       </div>`;
       document.getElementById("eResume")?.addEventListener("click", () => buildQueue("auto"));
+      document.getElementById("studyLeechWorkshopBtn")?.addEventListener("click", () => openLeechWorkshop(suspendedLeeches));
       document.getElementById("eNew10")?.addEventListener("click", () => buildQueue("new10"));
       document.getElementById("eNew50")?.addEventListener("click", () => buildQueue("new50"));
       document.getElementById("eSyn")?.addEventListener("click", () => switchTab("synonyms"));
@@ -2586,6 +2815,7 @@ const EMBEDDED_BUNDLE = null;
     if (!sessionStarted) {
       const title = customBatchLabel || MODE_LABELS[currentMode] || "復習セッション";
       const rem = sessionQueue.length - sessionIndex;
+      const isBacklogAuto = currentMode === "auto" && getTotalDueCount() > 80;
       metaEl.textContent = `待機中（対象 ${rem}語）`;
       let breakdownHtml = "";
       if (currentMode === "auto") {
@@ -2608,6 +2838,7 @@ const EMBEDDED_BUNDLE = null;
         <span class="badge accent" style="font-size:12px; padding:4px 12px;">準備完了・待機中</span>
         <h2 style="margin:2px 0 0; font-size:20px;">${esc(title)}</h2>
         <div style="font-size:30px; font-weight:800; color:var(--accent); font-variant-numeric:tabular-nums;">${sessionIndex > 0 ? `残り ${rem} / ${sessionQueue.length} 語` : `全 ${sessionQueue.length} 語`}</div>
+        ${isBacklogAuto ? `<div class="badge tri" data-testid="backlog-sort-badge">📉 バックログ救済：想起確率降順（思い出しやすい語から優先）</div>` : ""}
         ${breakdownHtml}
         <p class="muted" style="margin:0; max-width:380px; font-size:13px;">
           スタートを押すと問題だけの集中画面で始まります。
@@ -2626,7 +2857,8 @@ const EMBEDDED_BUNDLE = null;
         </div>
         <div class="standby-actions">
           <button id="startSessionBtn" class="primary">▶ ${sessionIndex > 0 ? "続きから再開" : "スタート"}</button>
-          <button id="goSynBeforeStart" class="ghost">🔗 先に意味グループ＆型を見る</button>
+          <button id="goSynBeforeStart" class="ghost">🔗 既習後の類義語弁別・型まとめを見る</button>
+          ${suspendedLeeches.length ? `<button id="studyLeechWorkshopBtn" data-testid="leech-workshop-btn" class="ghost" style="color:var(--x-fg); font-weight:700;">🩸 退避中のLeech (${suspendedLeeches.length}語) をフック工房で救済 →</button>` : ""}
         </div>
       </div>`;
       document.getElementById("timerToggleChk")?.addEventListener("change", e => { timerEnabled = e.target.checked; });
@@ -2639,6 +2871,7 @@ const EMBEDDED_BUNDLE = null;
       bindAutoHintControl(area);
       document.getElementById("startSessionBtn")?.addEventListener("click", () => { sessionStarted = true; renderStudy(); });
       document.getElementById("goSynBeforeStart")?.addEventListener("click", () => switchTab("synonyms"));
+      document.getElementById("studyLeechWorkshopBtn")?.addEventListener("click", () => openLeechWorkshop(suspendedLeeches));
       return;
     }
 
@@ -2655,7 +2888,7 @@ const EMBEDDED_BUNDLE = null;
     const mkBadge = w.mk==="x" ? `<span class="badge x">教材: ❌</span>`
       : w.mk==="tri" ? `<span class="badge tri">教材: 🔺</span>`
       : w.mk==="check" ? `<span class="badge ok">教材: レ</span>` : "";
-    const leechBadge = (c.lapses||0) >= 4 ? `<span class="badge x">🩸 Leech</span>` : "";
+    const leechBadge = (c.lapses||0) >= LEECH_THRESHOLD ? `<span class="badge x">🩸 Leech</span>` : "";
     const patHintBadge = hasPat ? `<span class="badge pat">📐 型あり</span>` : "";
     const adaptiveBadge = qItem.adaptiveTier > 0 && qItem.adaptiveLabel
       ? `<span class="badge ${qItem.adaptiveTier >= 3 ? "ok" : qItem.adaptiveTier === 2 ? "tri" : "pat"}" data-testid="adaptive-tier-badge">${esc(qItem.adaptiveLabel)}</span>`
@@ -2665,7 +2898,9 @@ const EMBEDDED_BUNDLE = null;
       ? "free_recall"
       : qItem.cardMode === "mcq"
         ? "multiple_choice"
-        : "fill_in_blank";
+        : (qItem.cardMode === "cloze" || qItem.cardMode === "pat_cloze")
+          ? "fill_in_blank"
+          : "recognition";
     const studyTargetSec = getStudyTargetTimeSec(qItem.cardMode || "en2jp");
     const pX = previewNext(c, "x", 3000, { mode: studyMode, targetTimeSec: studyTargetSec }), pTri = previewNext(c, "tri", 3000, { mode: studyMode, targetTimeSec: studyTargetSec }), pOk = previewNext(c, "ok", 1800, { mode: studyMode, targetTimeSec: studyTargetSec }), pEasy = previewNext(c, "easy", 900, { mode: studyMode, targetTimeSec: studyTargetSec });
     const masteredBadge = isMasteredCard(c) ? `<span class="badge ok">🏆 習得済</span>` : "";
@@ -2716,7 +2951,10 @@ const EMBEDDED_BUNDLE = null;
 
         <div class="mcq-stem-box">
           <div class="mcq-stem-en">${esc(mcq.stem).replace(/\(\s{2,}\)|_{3,}/g, '<span class="cloze-blank">(    )</span>')}</div>
-          ${mcq.ja ? `<div class="mcq-stem-ja">訳・ヒント：${esc(mcq.ja)}</div>` : ""}
+          ${mcq.ja ? `<div id="studyMcqJaHintWrap" style="margin-top:8px;">
+            <button type="button" id="studyMcqJaHintBtn" data-testid="mcq-ja-hint-btn" class="ghost" style="font-size:12px; padding:4px 10px; min-height:28px; border:1px solid var(--border);">🇯🇵 和訳ヒントを表示</button>
+            <div id="studyMcqJaSlot"></div>
+          </div>` : ""}
         </div>
 
         <div class="mcq-grid" id="studyMcqChoicesGrid">
@@ -2749,6 +2987,16 @@ const EMBEDDED_BUNDLE = null;
       document.getElementById("gradeTri")?.addEventListener("click", () => submitGrade("tri"));
       document.getElementById("gradeOk")?.addEventListener("click", () => submitGrade("ok"));
       document.getElementById("gradeEasy")?.addEventListener("click", () => submitGrade("easy"));
+      document.getElementById("studyMcqJaHintBtn")?.addEventListener("click", () => {
+        if (cardRevealed || !sessionStarted || !mcq.ja) return;
+        const btn = document.getElementById("studyMcqJaHintBtn");
+        const slot = document.getElementById("studyMcqJaSlot");
+        if (slot) slot.innerHTML = `<div class="mcq-stem-ja" data-testid="mcq-stem-ja">訳：${esc(mcq.ja)}</div>`;
+        if (btn) { btn.style.display = "none"; btn.disabled = true; }
+        hintUsed = true;
+        studyHintStep = Math.max(1, studyHintStep);
+        activeAutoHintCtrl?.render();
+      });
       const noteInputEl = document.getElementById("userNoteInput");
       noteInputEl?.addEventListener("input", e => { c.note = e.target.value; scheduleDebouncedSave(); });
       noteInputEl?.addEventListener("blur", () => { flushDebouncedSave(); });
@@ -2768,6 +3016,10 @@ const EMBEDDED_BUNDLE = null;
           cardRevealed = true;
           cardLatencyMs = clampLatencyMs(performance.now() - cardStartTs);
           stopLatency();
+          const jaWrap = document.getElementById("studyMcqJaHintWrap");
+          if (jaWrap) jaWrap.style.display = "none";
+          const jaBtn = document.getElementById("studyMcqJaHintBtn");
+          if (jaBtn) jaBtn.disabled = true;
           document.querySelectorAll("#studyMcqChoicesGrid .mcq-btn").forEach((b, idx) => {
             b.disabled = true;
             if (mcq.options[idx].isCorrect) b.classList.add("correct");
@@ -2785,6 +3037,7 @@ const EMBEDDED_BUNDLE = null;
               <button id="audioAnsBtn" style="font-size:12px;">🔊 ${esc(w.w)}</button>
             </div>
             <div class="phrase-box" style="flex-direction:column; gap:4px;">
+              ${mcq.ja ? `<div class="mcq-stem-ja" data-testid="mcq-feedback-ja" style="margin-top:0; font-weight:700;">🇯🇵 日本語訳：${esc(mcq.ja)}</div>` : ""}
               <div style="font-weight:800; font-size:14.5px;">💡 1行解説：${esc(mcq.why)}</div>
               ${mcq.trap ? `<div style="font-size:13px; color:var(--x-fg); font-weight:700;">${esc(mcq.trap)}</div>` : ""}
               <div class="muted" style="font-size:12.5px;">見出し語：<strong>${esc(w.w)}</strong>（${esc(w.m)}）</div>
@@ -2860,6 +3113,13 @@ const EMBEDDED_BUNDLE = null;
         </div>`;
     }
 
+    const showTypedInput = qItem.cardMode === "free_recall" || qItem.cardMode === "pat_cloze";
+    const typedInputHtml = showTypedInput ? `
+      <div class="typed-recall-wrap">
+        <input id="studyRecallInput" class="typed-recall-input" data-testid="typed-recall-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${qItem.cardMode === "pat_cloze" ? "型を入力（例: A with B / to do ／ 空欄で心内想起）" : "英単語や型を入力（任意・空欄でも開示可）"}" />
+        <div class="typed-recall-hint">⌨️ 任意入力：タイプして Enter で自動照合（空欄のまま Space/クリックで開示もOK）</div>
+      </div>` : "";
+
     area.innerHTML = `<div class="flashcard">
       ${timerEnabled ? `<div class="latency-track"><div class="latency-fill" id="latencyFill"></div></div>` : ""}
       <div class="row space-between" style="margin-bottom:8px;">
@@ -2882,6 +3142,7 @@ const EMBEDDED_BUNDLE = null;
 
       <div class="word-stage">
         ${frontHtml}
+        ${typedInputHtml}
         <div id="studyHintsHost"></div>
       </div>
 
@@ -2890,6 +3151,7 @@ const EMBEDDED_BUNDLE = null;
       </div>
 
       <div id="answerArea" class="answer-section" style="display:none;">
+        <div id="studyTypedFeedback"></div>
         <div class="row space-between" style="align-items:flex-start;">
           <div>
             ${qItem.cardMode !== "en2jp" ? `<div style="font-size:24px; font-weight:800; color:var(--accent);">${esc(w.w)} <span class="ipa" style="font-size:14px;">${w.ipa?"["+esc(w.ipa)+"]":""}</span></div>` : ""}
@@ -2916,6 +3178,15 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("audioAnsBtn")?.addEventListener("click", () => speak(w.w));
     document.getElementById("audioPhraseBtn")?.addEventListener("click", () => speak(w.ph.split("（")[0]));
     document.getElementById("revealBtn")?.addEventListener("click", revealCard);
+    const studyRecallInp = document.getElementById("studyRecallInput");
+    studyRecallInp?.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        studyRecallInp.blur();
+        revealCard();
+      }
+    });
     document.getElementById("gradeX")?.addEventListener("click", () => submitGrade("x"));
     document.getElementById("gradeTri")?.addEventListener("click", () => submitGrade("tri"));
     document.getElementById("gradeOk")?.addEventListener("click", () => submitGrade("ok"));
@@ -2954,9 +3225,33 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("preFlipActions").style.display = "none";
     document.getElementById("answerArea").style.display = "flex";
     const qItem = sessionQueue[sessionIndex];
+    const w = qItem ? wordsMap.get(qItem.id) : null;
+    const studyInp = document.getElementById("studyRecallInput");
+    let typedRes = null;
+    if (studyInp) {
+      studyInp.disabled = true;
+      typedRes = w ? evaluateTypedRecall(studyInp.value, w, qItem?.cardMode) : null;
+      const tfb = document.getElementById("studyTypedFeedback");
+      if (tfb) tfb.innerHTML = renderTypedRecallFeedbackHtml(typedRes);
+    }
     if (qItem && qItem.cardMode !== "en2jp" && document.getElementById("autoAudioChk")?.checked) {
-      const w = wordsMap.get(qItem.id);
       if (w) speak(w.w);
+    }
+    ["gradeX", "gradeTri", "gradeOk", "gradeEasy"].forEach(id => document.getElementById(id)?.classList.remove("recommended"));
+    ["recTri", "recOk", "recEasy"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "none"; });
+
+    if (typedRes && typedRes.status === "mismatch") {
+      document.getElementById("gradeX")?.classList.add("recommended");
+      return;
+    }
+    if (typedRes && (typedRes.status === "close" || typedRes.status === "word_only" || typedRes.status === "partial")) {
+      document.getElementById("gradeTri")?.classList.add("recommended");
+      const r = document.getElementById("recTri");
+      if (r) {
+        r.style.display = "inline";
+        r.textContent = typedRes.status === "close" ? "スペル1文字ズレ・推奨" : "一部一致/型確認・推奨";
+      }
+      return;
     }
     if (!timerEnabled && !hintUsed) return;
     const rec = recommendFsrsRating(true, cardLatencyMs / 1000, getStudyTargetTimeSec(qItem?.cardMode || "en2jp"), studyHintStep);
@@ -2982,21 +3277,29 @@ const EMBEDDED_BUNDLE = null;
       ? "free_recall"
       : qItem.cardMode === "mcq"
         ? "multiple_choice"
-        : "fill_in_blank";
+        : (qItem.cardMode === "cloze" || qItem.cardMode === "pat_cloze")
+          ? "fill_in_blank"
+          : "recognition";
     const wasNew = !c.st || c.st === "new";
-    state.cards[w.id] = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, { mode: studyMode, hintsUsed: studyHintStep, targetTimeSec: getStudyTargetTimeSec(qItem.cardMode || "en2jp"), applyFuzz: true, cardId: w.id }).next;
+    const wasSuspended = Boolean(c.leechSuspended);
+    const nextCard = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, { mode: studyMode, hintsUsed: studyHintStep, targetTimeSec: getStudyTargetTimeSec(qItem.cardMode || "en2jp"), applyFuzz: true, cardId: w.id, autoSuspendLeech: true }).next;
+    state.cards[w.id] = nextCard;
     recordDailyAnswer(w.id, grade, wasNew);
     if (grade === "x") {
-      const retryMode = (qItem.cardMode && qItem.cardMode !== "en2jp") ? "en2jp" : (qItem.cardMode || "en2jp");
-      sessionQueue.splice(Math.min(sessionQueue.length, sessionIndex + 5), 0, {
-        id: w.id,
-        cardMode: retryMode,
-        adaptiveTier: 0,
-        adaptiveLabel: "🌱 基本"
-      });
-      toast(qItem.cardMode !== "en2jp"
-        ? `❌「${w.w}」を4枚後に基本形式で再テストします`
-        : `❌「${w.w}」を4枚後に再テストします`);
+      if (!wasSuspended && nextCard.leechSuspended) {
+        toast(`🩸「${w.w}」がLeech（${nextCard.lapses}回ミス）に到達したため通常復習から退避しました。フック工房で再構築できます。`);
+      } else {
+        const retryMode = (qItem.cardMode && qItem.cardMode !== "en2jp") ? "en2jp" : (qItem.cardMode || "en2jp");
+        sessionQueue.splice(Math.min(sessionQueue.length, sessionIndex + 5), 0, {
+          id: w.id,
+          cardMode: retryMode,
+          adaptiveTier: 0,
+          adaptiveLabel: "🌱 基本"
+        });
+        toast(qItem.cardMode !== "en2jp"
+          ? `❌「${w.w}」を4枚後に基本形式で再テストします`
+          : `❌「${w.w}」を4枚後に再テストします`);
+      }
     }
     saveState(); sessionIndex += 1; renderStudy();
   }
@@ -3062,7 +3365,13 @@ const EMBEDDED_BUNDLE = null;
     const q = document.getElementById("synSearch").value.trim().toLowerCase();
     const groups = BUNDLE.synonym_groups || [];
     const filtered = groups.filter(g => {
-      if (synCat === "weak") {
+      if (synCat === "learned") {
+        if (!g.items.some(it => {
+          const w = wordsMap.get(it.id);
+          const c = state.cards[it.id];
+          return (c && c.st !== "new") || (w && (w.mk === "x" || w.mk === "tri"));
+        })) return false;
+      } else if (synCat === "weak") {
         if (!g.items.some(it => { const w = wordsMap.get(it.id); return w && (w.mk==="x"||w.mk==="tri"); })) return false;
       } else if (synCat !== "all" && !(g.category || "").startsWith(synCat)) return false;
       if (!q) return true;
@@ -3078,7 +3387,9 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("synSummary").textContent = `${filtered.length}グループ / ${totalItems}語を表示中`;
 
     const listEl = document.getElementById("synGroupList");
-    listEl.innerHTML = filtered.map(g => `
+    listEl.innerHTML = filtered.map(g => {
+      const learnedCnt = g.items.filter(it => { const c = state.cards[it.id]; return c && c.st !== "new"; }).length;
+      return `
       <article class="syn-group-card" id="sg-${esc(g.gid)}">
         <div class="row space-between">
           <div>
@@ -3086,6 +3397,7 @@ const EMBEDDED_BUNDLE = null;
               <span class="badge accent">${esc(g.category)}</span>
               <h3 style="margin:0; font-size:16px;">${esc(g.title)}</h3>
               <span class="badge">${g.items.length}語</span>
+              <span class="badge ${learnedCnt === g.items.length ? "ok" : learnedCnt > 0 ? "accent" : ""}" data-testid="syn-learned-badge">既習 ${learnedCnt} / ${g.items.length}語</span>
             </div>
             <div class="muted" style="font-size:12px; margin-top:3px;">${esc(g.summary)}</div>
           </div>
@@ -3114,7 +3426,8 @@ const EMBEDDED_BUNDLE = null;
             </div>`;
           }).join("")}
         </div>
-      </article>`).join("");
+      </article>`;
+    }).join("");
 
     listEl.querySelectorAll(".syn-spk").forEach(b => b.addEventListener("click", () => speak(b.dataset.w)));
     listEl.querySelectorAll(".syn-detail").forEach(b => b.addEventListener("click", () => openWordModal(b.dataset.wid)));
@@ -3179,7 +3492,7 @@ const EMBEDDED_BUNDLE = null;
       let cnt = 0;
       for (const w of allWords) {
         const c = state.cards[w.id];
-        if (!c || c.st === "new") continue;
+        if (!c || c.st === "new" || c.leechSuspended) continue;
         if (i === 0 ? (c.due && c.due <= ds) : c.due === ds) cnt++;
       }
       counts.push({ label: i===0 ? "今日" : `${d.getMonth()+1}/${d.getDate()}(${dayLabels[d.getDay()]})`, cnt, isToday: i===0 });
@@ -3236,7 +3549,7 @@ const EMBEDDED_BUNDLE = null;
       if (s < 3) danger++;
       else if (s < 21) learning++;
       else { longTerm++; if (isMasteredCard(c)) mastered++; }
-      if ((c.lapses || 0) >= 3) leeches.push({ w, c });
+      if ((c.lapses || 0) >= LEECH_THRESHOLD) leeches.push({ w, c });
     }
     const totalActive = Math.max(1, danger + learning + longTerm);
     const msEl = document.getElementById("fsrsMasteredSummary");
@@ -3281,8 +3594,17 @@ const EMBEDDED_BUNDLE = null;
     }
 
     leeches.sort((a, b) => (b.c.lapses || 0) - (a.c.lapses || 0));
+    const leechWorkshopBtn = document.getElementById("fsrsLeechWorkshopBtn");
     const leechBtn = document.getElementById("fsrsDrillLeechBtn");
     const leechList = document.getElementById("fsrsLeechList");
+    if (leechWorkshopBtn) {
+      leechWorkshopBtn.disabled = leeches.length === 0;
+      leechWorkshopBtn.onclick = () => {
+        if (!leeches.length) return;
+        const suspendedFirst = leeches.filter(x => x.c.leechSuspended);
+        openLeechWorkshop((suspendedFirst.length ? suspendedFirst : leeches).map(x => x.w));
+      };
+    }
     if (leechBtn) {
       leechBtn.disabled = leeches.length === 0;
       leechBtn.onclick = () => {
@@ -3295,9 +3617,12 @@ const EMBEDDED_BUNDLE = null;
       leechList.innerHTML = leeches.length
         ? leeches.slice(0, 10).map(x => `<div class="row space-between" style="font-size:12px; padding:6px 10px; background:var(--surface-2); border-radius:8px;">
             <span><strong>${esc(x.w.w)}</strong> <span class="muted">${esc(x.w.m)}</span></span>
-            <span class="badge x">lapses: ${x.c.lapses}</span>
+            <span class="row" style="gap:6px;">
+              ${x.c.leechSuspended ? `<span class="badge tri">退避中</span>` : ""}
+              <span class="badge x">lapses: ${x.c.lapses}</span>
+            </span>
           </div>`).join("")
-        : `<div class="muted" style="font-size:12px;">lapses ≥ 3 の要注意問題はありません。</div>`;
+        : `<div class="muted" style="font-size:12px;">lapses ≥ ${LEECH_THRESHOLD} の要注意問題はありません。</div>`;
     }
   }
   document.getElementById("batchStageFilter").addEventListener("change", renderSchedule);
@@ -3336,7 +3661,7 @@ const EMBEDDED_BUNDLE = null;
       if (statusF === "weak" && w.mk !== "x" && w.mk !== "tri") return false;
       if (statusF === "errtag" && !tags.length) return false;
       if (statusF === "hooks" && !getMergedHooks(w.id).hasAny) return false;
-      if (statusF === "leech" && (!c || (c.lapses||0) < 4)) return false;
+      if (statusF === "leech" && (!c || (c.lapses||0) < LEECH_THRESHOLD)) return false;
       if (statusF === "due" && !isDueToday(c)) return false;
       if (statusF === "note" && (!c || !c.note)) return false;
       if (q) {
@@ -3358,12 +3683,13 @@ const EMBEDDED_BUNDLE = null;
             <span class="muted mono" style="font-size:12px;">S${esc(w.s)}#${esc(w.n)}</span>
             <span>${esc(w.w)}</span>
             ${w.mk==="x"?`<span class="badge x">❌</span>`:w.mk==="tri"?`<span class="badge tri">🔺</span>`:w.mk==="check"?`<span class="badge ok">レ</span>`:""}
+            ${c && c.leechSuspended ? `<span class="badge x">🩸 退避中</span>` : ""}
             ${w.pt&&w.pt.length?`<span class="badge pat">📐 ${esc(fmtPat(w.pt[0]).slice(0,24))}</span>`:""}
             ${tagBadges}
           </div>
           <div class="word-item-sub">${esc(w.m)}</div>
         </div>
-        <div class="muted" style="font-size:11px; flex-shrink:0;">${!c||c.st==="new"?"未学習":`次回:${esc(c.due||"今日")}`}</div>
+        <div class="muted" style="font-size:11px; flex-shrink:0;">${!c||c.st==="new"?"未学習":c.leechSuspended?"退避中":`次回:${esc(c.due||"今日")}`}</div>
       </div>`;
     }).join("");
     listEl.querySelectorAll("[data-wid]").forEach(el => el.addEventListener("click", () => openWordModal(el.dataset.wid)));
@@ -3404,6 +3730,12 @@ const EMBEDDED_BUNDLE = null;
         <button id="mClose" class="ghost">✕</button>
       </div>
       <div style="font-size:16px; font-weight:800;">${esc(w.m)}</div>
+      ${c.leechSuspended ? `
+        <div class="row space-between" data-testid="leech-suspended-banner" style="padding:9px 12px; border-radius:10px; background:var(--x-bg); border:1px solid var(--x-fg); gap:8px;">
+          <span style="font-size:12.5px; font-weight:700; color:var(--x-fg);">🩸 通常復習から退避中（ミス ${c.lapses || LEECH_THRESHOLD}回）</span>
+          <button type="button" id="mReleaseLeechBtn" data-testid="release-leech-btn" class="primary" style="font-size:12px; padding:5px 11px; min-height:32px;">✅ 退避解除して通常復習へ復帰</button>
+        </div>
+      ` : ""}
       ${renderPatternHtml(w.pt)}
       ${w.ph ? `<div class="phrase-box"><div>${esc(w.ph)}</div></div>` : ""}
       ${w.rel ? `<div class="related-line"><strong>関連：</strong>${esc(w.rel)}</div>` : ""}
@@ -3433,8 +3765,21 @@ const EMBEDDED_BUNDLE = null;
         mn: document.getElementById("mHkMn").value
       }, { deferSave: true });
     };
+    document.getElementById("mReleaseLeechBtn")?.addEventListener("click", () => {
+      saveAllModal();
+      c.leechSuspended = false;
+      c.leechReleasedAtLapses = c.lapses || LEECH_THRESHOLD;
+      c.st = "learning";
+      c.due = todayStr(0);
+      c.dueTs = 0;
+      saveState();
+      toast(`✅「${w.w}」のLeech退避を解除し、通常復習へ復帰しました`);
+      openWordModal(w.id);
+      renderWordList();
+      renderStats();
+    });
     document.getElementById("mSave").onclick = () => { saveAllModal(); saveState(); toast("保存しました"); modalBg.classList.remove("open"); renderWordList(); };
-    document.getElementById("mQueueToday").onclick = () => { saveAllModal(); c.st="learning"; c.step=1; c.iv=1; c.due=todayStr(0); c.dueTs=0; saveState(); toast(`「${w.w}」を今日の復習に追加`); modalBg.classList.remove("open"); renderStats(); };
+    document.getElementById("mQueueToday").onclick = () => { saveAllModal(); if (c.leechSuspended) { c.leechSuspended = false; c.leechReleasedAtLapses = c.lapses || LEECH_THRESHOLD; } c.st="learning"; c.step=1; c.iv=1; c.due=todayStr(0); c.dueTs=0; saveState(); toast(`「${w.w}」を今日の復習に追加`); modalBg.classList.remove("open"); renderStats(); };
   }
   document.getElementById("addWordBtn").addEventListener("click", () => {
     modalBox.innerHTML = `
@@ -4437,7 +4782,7 @@ const EMBEDDED_BUNDLE = null;
       } else if (ef === "leech") {
         matched = allWords.filter(w => {
           const c = state.cards[w.id];
-          return c && (c.lapses || 0) >= 3;
+          return c && (c.lapses || 0) >= LEECH_THRESHOLD;
         });
         if (!matched.length) {
           matched = allWords.filter(w => (state.cards[w.id] && (state.cards[w.id].lapses || 0) >= 1) || w.mk === "x");
@@ -5266,7 +5611,7 @@ const EMBEDDED_BUNDLE = null;
         { id: "confusable", label: "🔀 類義語混同（自動）" },
         { id: "slow", label: "🐢 想起遅延（自動）" },
         { id: "unlearned", label: "📕 単語未定着（自動）" },
-        { id: "leech", label: "🩸 Leech（3回以上ミス）" }
+        { id: "leech", label: `🩸 Leech（${LEECH_THRESHOLD}回以上ミス）` }
       ];
       sub.innerHTML = `<div class="row" style="gap:8px;">
         <label for="loopErrReasonSel" class="muted" style="font-size:12px; font-weight:700;">誤答原因フィルタ:</label>
@@ -5351,6 +5696,18 @@ const EMBEDDED_BUNDLE = null;
         <span class="spiral-step-title">${st.title}</span>
       </div>`;
     }).join("");
+  }
+
+  function openLeechWorkshop(wordsList) {
+    if (!wordsList || !wordsList.length) return;
+    switchTab("loop");
+    loopState.style = "single";
+    loopState.singleFmt = "workshop";
+    loopState.target = "err_reason";
+    loopState.errFilter = "leech";
+    buildLoopSession(wordsList, `🩸 Leech救済フック工房 (${wordsList.length}語)`);
+    loopState.started = true;
+    renderLoopTab();
   }
 
   function renderLoopTab() {
@@ -5438,6 +5795,9 @@ const EMBEDDED_BUNDLE = null;
           <label class="standby-opt-row">
             <input type="checkbox" id="loopQuizOnlyChk" ${state.quizOnlyMode ? "checked" : ""} /> <span>🎯 問題だけ表示（詳細を折りたたむ）</span>
           </label>
+          <label class="standby-opt-row">
+            <input type="checkbox" id="loopMcqRetryChk" ${state.loopMcqRetry !== false ? "checked" : ""} /> <span>🔁 4択誤答を数問後に再テストする</span>
+          </label>
           ${renderAutoHintControlHtml("loopAutoHint")}
         </div>
         <div class="standby-actions">
@@ -5447,6 +5807,7 @@ const EMBEDDED_BUNDLE = null;
       </div>`;
       document.getElementById("loopTimerChk")?.addEventListener("change", e => { loopState.timerOn = e.target.checked; });
       document.getElementById("loopQuizOnlyChk")?.addEventListener("change", e => { state.quizOnlyMode = e.target.checked; saveState(); });
+      document.getElementById("loopMcqRetryChk")?.addEventListener("change", e => { state.loopMcqRetry = e.target.checked; saveState(); });
       bindAutoHintControl(host);
       document.getElementById("loopStartBtn")?.addEventListener("click", () => { loopState.started = true; renderLoopTab(); });
       document.getElementById("loopRestartBtn")?.addEventListener("click", () => buildLoopSession(loopState.customLabel ? loopState.setWords : null, loopState.customLabel));
@@ -5495,6 +5856,7 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function renderHookWorkshopCard(host, w) {
+    const c = getCard(w.id);
     const usr = (state.userHooks && state.userHooks[w.id]) || { kn: "", et: "", mn: "" };
     const tags = getErrTags(w.id);
     host.innerHTML = `<div class="flashcard stack">
@@ -5510,6 +5872,13 @@ const EMBEDDED_BUNDLE = null;
           <button id="hwPauseBtn" class="ghost" style="font-size:12px; padding:4px 8px; min-height:30px;">⏸ 待機へ</button>
         </div>
       </div>
+
+      ${c.leechSuspended ? `
+        <div class="row space-between" data-testid="leech-suspended-banner" style="padding:10px 12px; border-radius:10px; background:var(--x-bg); border:1px solid var(--x-fg); gap:8px;">
+          <div style="font-size:12.5px; font-weight:700; color:var(--x-fg);">🩸 通常復習から退避中（ミス ${c.lapses || LEECH_THRESHOLD}回）：記憶フックやメモを整理して通常復習へ復帰できます。</div>
+          <button type="button" id="hwReleaseLeechBtn" data-testid="release-leech-btn" class="primary" style="font-size:12px; padding:6px 12px; min-height:34px;">✅ 退避解除して通常復習へ復帰</button>
+        </div>
+      ` : ""}
 
       <div class="row space-between" style="align-items:baseline; border-bottom:1px solid var(--border); padding-bottom:10px;">
         <div>
@@ -5576,6 +5945,17 @@ const EMBEDDED_BUNDLE = null;
       inp?.addEventListener("input", onEdit);
       inp?.addEventListener("blur", onBlurSave);
     });
+    document.getElementById("hwReleaseLeechBtn")?.addEventListener("click", () => {
+      flushDebouncedSave();
+      c.leechSuspended = false;
+      c.leechReleasedAtLapses = c.lapses || LEECH_THRESHOLD;
+      c.st = "learning";
+      c.due = todayStr(0);
+      c.dueTs = 0;
+      saveState();
+      toast(`✅「${w.w}」のLeech退避を解除し、通常復習へ復帰しました`);
+      renderLoopTab();
+    });
     document.getElementById("hwPauseBtn")?.addEventListener("click", () => { flushDebouncedSave(); loopState.started = false; renderLoopTab(); });
     document.getElementById("hwSpkBtn")?.addEventListener("click", () => speak(w.w));
     document.getElementById("hwSpkPhBtn")?.addEventListener("click", () => speak(w.ph.split("（")[0]));
@@ -5623,7 +6003,7 @@ const EMBEDDED_BUNDLE = null;
     loopState.hintStep = 0;
     loopState.hintUsed = false;
 
-    const loopStudyMode = fmt === "ja2en" ? "free_recall" : fmt === "mcq" ? "multiple_choice" : "fill_in_blank";
+    const loopStudyMode = fmt === "en2ja" ? "recognition" : fmt === "ja2en" ? "free_recall" : fmt === "mcq" ? "multiple_choice" : "fill_in_blank";
     const loopTargetSec = getStudyTargetTimeSec(fmt === "ja2en" ? "free_recall" : "en2jp");
     const sameSessionRepeat = loopState.sessionLogs.some(l => l.wid === w.id);
     const pX = previewNext(c, "x", 3000, { mode: loopStudyMode, targetTimeSec: loopTargetSec, sameSessionRepeat });
@@ -5654,6 +6034,11 @@ const EMBEDDED_BUNDLE = null;
         ${jaPrompts.length ? `<div class="ja-pat-prompt">🎯 型の日本語：${jaPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ")}</div>` : ""}
       ` : ""}
     `;
+    const lfTypedInputHtml = !isEn2Ja ? `
+      <div class="typed-recall-wrap">
+        <input id="lfRecallInput" class="typed-recall-input" data-testid="typed-recall-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="英単語や型を入力（任意・空欄でも開示可）" />
+        <div class="typed-recall-hint">⌨️ 任意入力：タイプして Enter で自動照合（空欄のまま Space/クリックで開示もOK）</div>
+      </div>` : "";
 
     const lfDetailsInner = `
       ${w.ph ? `<div class="phrase-box"><div><div style="font-size:11px; font-weight:700; color:var(--ink-muted);">MINIMAL PHRASE</div><div class="phrase-en">${esc(w.ph)}</div></div><button id="lfSpkPh" class="ghost" style="font-size:12px;">🔊</button></div>` : ""}
@@ -5680,6 +6065,7 @@ const EMBEDDED_BUNDLE = null;
 
       <div class="word-stage">
         ${frontStageHtml}
+        ${lfTypedInputHtml}
         <div id="lfHintsHost">${renderStepHintsSectionHtml(hints)}</div>
       </div>
 
@@ -5688,6 +6074,7 @@ const EMBEDDED_BUNDLE = null;
       </div>
 
       <div id="lfAnsArea" class="answer-section" style="display:none;">
+        <div id="lfTypedFeedback"></div>
         <div class="row space-between" style="align-items:flex-start;">
           <div>
             ${!isEn2Ja ? `
@@ -5739,6 +6126,14 @@ const EMBEDDED_BUNDLE = null;
       stopLoopTimer();
       document.getElementById("lfPreActions").style.display = "none";
       document.getElementById("lfAnsArea").style.display = "flex";
+      const lfInp = document.getElementById("lfRecallInput");
+      let typedRes = null;
+      if (lfInp) {
+        lfInp.disabled = true;
+        typedRes = evaluateTypedRecall(lfInp.value, w, fmt);
+        const tfb = document.getElementById("lfTypedFeedback");
+        if (tfb) tfb.innerHTML = renderTypedRecallFeedbackHtml(typedRes);
+      }
       // B10: Respect #autoAudioChk on ja2en reveal
       if (!isEn2Ja && document.getElementById("autoAudioChk")?.checked) speak(w.w);
 
@@ -5761,8 +6156,17 @@ const EMBEDDED_BUNDLE = null;
           banner.innerHTML = `<span class="badge tri">💡 段階ヒント使用 → 🔺迷い相当として復習推奨</span>`;
         }
       }
-      // B1: When timerOn === false and no hint used, do NOT falsely highlight recTri
-      if (loopState.hintUsed || (timed && !isFast)) {
+      ["lfGradeX", "lfGradeTri", "lfGradeOk"].forEach(id => document.getElementById(id)?.classList.remove("recommended"));
+      ["lfRecTri", "lfRecOk"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "none"; });
+
+      if (typedRes && typedRes.status === "mismatch") {
+        document.getElementById("lfGradeX")?.classList.add("recommended");
+      } else if (typedRes && (typedRes.status === "close" || typedRes.status === "word_only" || typedRes.status === "partial")) {
+        document.getElementById("lfGradeTri")?.classList.add("recommended");
+        const r = document.getElementById("lfRecTri");
+        if (r) { r.style.display = "inline"; r.textContent = typedRes.status === "close" ? "スペル1文字ズレ・推奨" : "一部一致/型確認・推奨"; }
+      } else if (loopState.hintUsed || (timed && !isFast)) {
+        // B1: When timerOn === false and no hint used, do NOT falsely highlight recTri
         document.getElementById("lfGradeTri")?.classList.add("recommended");
         const r = document.getElementById("lfRecTri");
         if (r) { r.style.display = "inline"; r.textContent = loopState.hintUsed ? "ヒント使用・推奨" : `${(loopState.latMs/1000).toFixed(1)}s・推奨`; }
@@ -5805,7 +6209,8 @@ const EMBEDDED_BUNDLE = null;
         targetTimeSec: getStudyTargetTimeSec(fmt === "ja2en" ? "free_recall" : "en2jp"),
         sameSessionRepeat: loopState.sessionLogs.some(l => l.wid === w.id),
         applyFuzz: true,
-        cardId: w.id
+        cardId: w.id,
+        autoSuspendLeech: true
       }).next;
       recordDailyAnswer(w.id, effectiveGrade, wasNew);
 
@@ -5830,6 +6235,15 @@ const EMBEDDED_BUNDLE = null;
       renderLoopTab();
     };
 
+    const lfRecallInp = document.getElementById("lfRecallInput");
+    lfRecallInp?.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        lfRecallInp.blur();
+        doReveal();
+      }
+    });
     document.getElementById("lfPauseBtn")?.addEventListener("click", () => { loopState.started = false; renderLoopTab(); });
     document.getElementById("lfSpkFront")?.addEventListener("click", () => speak(w.w));
     document.getElementById("lfSpkAns")?.addEventListener("click", () => speak(w.w));
@@ -5866,6 +6280,7 @@ const EMBEDDED_BUNDLE = null;
       <div class="row space-between" style="margin-bottom:8px;">
         <div class="row" style="gap:6px;">
           <span class="badge accent">📝 入試4択チェック</span>
+          ${deckEntry.isRetry ? `<span class="badge tri" data-testid="mcq-retry-badge">🔁 誤答再テスト</span>` : ""}
           <span class="badge ${lvlCls}" data-testid="mcq-level-badge">${esc(lvlLabel)}</span>
           <span class="badge pat" data-testid="mcq-family-badge">${esc(famLabel)}</span>
           <span class="badge">Stage ${esc(w.s)} #${esc(w.n)}</span>
@@ -5878,7 +6293,10 @@ const EMBEDDED_BUNDLE = null;
 
       <div class="mcq-stem-box">
         <div class="mcq-stem-en">${esc(mcq.stem).replace(/\(\s{2,}\)|_{3,}/g, '<span class="cloze-blank">(    )</span>')}</div>
-        ${mcq.ja ? `<div class="mcq-stem-ja">訳・ヒント：${esc(mcq.ja)}</div>` : ""}
+        ${mcq.ja ? `<div id="mcqJaHintWrap" style="margin-top:8px;">
+          <button type="button" id="mcqJaHintBtn" data-testid="mcq-ja-hint-btn" class="ghost" style="font-size:12px; padding:4px 10px; min-height:28px; border:1px solid var(--border);">🇯🇵 和訳ヒントを表示</button>
+          <div id="mcqJaSlot"></div>
+        </div>` : ""}
       </div>
 
       <div class="mcq-grid" id="mcqChoicesGrid">
@@ -5895,6 +6313,17 @@ const EMBEDDED_BUNDLE = null;
       <div id="mcqFeedbackArea" class="answer-section" style="display:none;"></div>
     </div>`;
 
+    document.getElementById("mcqJaHintBtn")?.addEventListener("click", () => {
+      if (deckEntry.answered || loopState.mcqChosenIdx >= 0 || !loopState.started || !mcq.ja) return;
+      const btn = document.getElementById("mcqJaHintBtn");
+      const slot = document.getElementById("mcqJaSlot");
+      if (slot) slot.innerHTML = `<div class="mcq-stem-ja" data-testid="mcq-stem-ja">訳：${esc(mcq.ja)}</div>`;
+      if (btn) { btn.style.display = "none"; btn.disabled = true; }
+      loopState.hintUsed = true;
+      loopState.hintStep = Math.max(1, loopState.hintStep);
+      activeAutoHintCtrl?.render();
+    });
+
     const renderMcqFeedbackUI = () => {
       const chosenIdx = deckEntry.chosenIdx;
       const isCorrect = !!deckEntry.isCorrect;
@@ -5904,6 +6333,11 @@ const EMBEDDED_BUNDLE = null;
       const isSlow = !!deckEntry.isSlow;
       const recordedTag = deckEntry.recordedTag || "";
       const srsLabel = deckEntry.srsLabel || "";
+
+      const jaWrap = document.getElementById("mcqJaHintWrap");
+      if (jaWrap) jaWrap.style.display = "none";
+      const jaBtn = document.getElementById("mcqJaHintBtn");
+      if (jaBtn) jaBtn.disabled = true;
 
       document.querySelectorAll("#mcqChoicesGrid .mcq-btn").forEach((btn, idx) => {
         btn.disabled = true;
@@ -5937,6 +6371,8 @@ const EMBEDDED_BUNDLE = null;
           </div>
           <button id="mcqSpkWordBtn" style="font-size:12px;">🔊 ${esc(w.w)} を発音</button>
         </div>
+
+        ${mcq.ja ? `<div class="mcq-stem-ja" data-testid="mcq-feedback-ja" style="margin-top:0; font-weight:700;">🇯🇵 日本語訳：${esc(mcq.ja)}</div>` : ""}
 
         ${focus ? renderQuizDetailsHtml(mcqDetailsInner) : mcqDetailsInner}
 
@@ -5998,7 +6434,8 @@ const EMBEDDED_BUNDLE = null;
         targetTimeSec: getStudyTargetTimeSec("mcq"),
         sameSessionRepeat: loopState.sessionLogs.some(l => l.wid === w.id),
         applyFuzz: true,
-        cardId: w.id
+        cardId: w.id,
+        autoSuspendLeech: true
       });
       state.cards[w.id] = srsRes.next;
       recordDailyAnswer(w.id, effectiveGrade, wasNew);
@@ -6020,6 +6457,16 @@ const EMBEDDED_BUNDLE = null;
         wid: w.id, fmt: "mcq", ms, timed, ok: isCorrect, rawGrade: isCorrect ? "ok" : "x",
         effectiveGrade, fast: isFast, slow: isSlow, errTag: recordedTag, hintUsed: loopState.hintUsed
       });
+      if (!isCorrect && !deckEntry.isRetry && state.loopMcqRetry !== false) {
+        const insertAt = Math.min(loopState.deck.length, loopState.idx + 4);
+        loopState.deck.splice(insertAt, 0, {
+          wid: w.id,
+          fmt: "mcq",
+          clozeItem: deckEntry.clozeItem || null,
+          isRetry: true
+        });
+        toast(`❌「${w.w}」を数問後に4択再テストします`);
+      }
       saveState();
 
       renderMcqFeedbackUI();
@@ -7395,8 +7842,7 @@ const EMBEDDED_BUNDLE = null;
   document.getElementById("focusUndoBtn")?.addEventListener("click", () => document.getElementById("undoBtn")?.click());
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && document.body.classList.contains("focus-study-active")) {
-      const modalOpen = document.getElementById("modalBg")?.classList.contains("open");
-      if (!modalOpen && !isTypingTarget(e.target)) {
+      if (!isTypingOrModalOpen(e)) {
         e.preventDefault();
         exitFocusStudy();
       }

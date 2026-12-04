@@ -44,12 +44,13 @@ def test_T3_01_level_times_family_filter_and_interleaving(env: TestEnv) -> None:
         select_loop_size(s.page, 10)
         start_loop_session(s.page)
         fam_badges = []
-        for _ in range(12):
+        for _ in range(25):
             if not s.page.locator("#mcqChoicesGrid").is_visible():
                 break
             b = s.page.locator("[data-testid='mcq-family-badge']")
             assert b.count() >= 1, "Missing data-testid='mcq-family-badge'"
-            fam_badges.append(b.first.inner_text().strip())
+            if s.page.locator("[data-testid='mcq-retry-badge']").count() == 0:
+                fam_badges.append(b.first.inner_text().strip())
             s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
             s.page.locator("#mcqNextBtn").click()
         assert len(fam_badges) == 9, f"Expected 9 national MCQs, got {len(fam_badges)}"
@@ -63,14 +64,15 @@ def test_T3_01_level_times_family_filter_and_interleaving(env: TestEnv) -> None:
         select_loop_focus(s.page, "mcq")
         start_loop_session(s.page)
         seen = 0
-        for _ in range(5):
+        for _ in range(25):
             if not s.page.locator("#mcqChoicesGrid").is_visible():
                 break
             card_txt = s.page.locator("#loopCardArea").inner_text()
             assert "telemetry" in card_txt or "blackouts" in card_txt, (
                 f"Expected inanimate_subject national stem, got: {card_txt[:180]}"
             )
-            seen += 1
+            if s.page.locator("[data-testid='mcq-retry-badge']").count() == 0:
+                seen += 1
             s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
             s.page.locator("#mcqNextBtn").click()
         assert seen == 2, f"Expected 2 inanimate_subject national questions, got {seen}"
@@ -117,7 +119,7 @@ def test_T3_02_timer_off_times_4step_spiral_skips_round2_to_round3_and_4(env: Te
 
         # Round 4: mcq
         s.page.locator("#mcqChoicesGrid").wait_for(state="visible")
-        for _ in range(15):
+        for _ in range(25):
             if s.page.locator("#mcqChoicesGrid").is_visible():
                 s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
                 s.page.locator("#mcqNextBtn").click()
@@ -327,10 +329,10 @@ def test_T3_07_duplicate_upsert_updates_why_and_level_without_inflation(env: Tes
         select_loop_size(s.page, 20)
         start_loop_session(s.page)
         found_updated = False
-        for _ in range(15):
+        for _ in range(25):
             if not s.page.locator("#mcqChoicesGrid").is_visible():
                 break
-            if "harbor budget" in s.page.locator("#loopCardArea").inner_text():
+            if s.page.locator("[data-testid='mcq-retry-badge']").count() == 0 and "harbor budget" in s.page.locator("#loopCardArea").inner_text():
                 s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
                 fb = s.page.locator("#mcqFeedbackArea").inner_text()
                 assert "UPDATED_WHY_SYN_Q01" in fb, f"Upserted 'why' did not update: {fb[:200]}"
@@ -364,10 +366,10 @@ def test_T3_08_legacy_family_aliases_normalize_to_canonical_filters(env: TestEnv
             start_loop_session(s.page)
             s.page.locator("#mcqChoicesGrid").wait_for(state="visible")
             found = False
-            for _ in range(12):
+            for _ in range(25):
                 if not s.page.locator("#mcqChoicesGrid").is_visible():
                     break
-                if stem_hint in s.page.locator("#loopCardArea").inner_text():
+                if s.page.locator("[data-testid='mcq-retry-badge']").count() == 0 and stem_hint in s.page.locator("#loopCardArea").inner_text():
                     found = True
                     break
                 s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
@@ -429,10 +431,11 @@ def test_T3_10_unmarked_stage3_stage5_words_drillable_via_ext_cloze_national(env
         start_loop_session(s.page)
 
         seen_stems = []
-        for _ in range(12):
+        for _ in range(25):
             if not s.page.locator("#mcqChoicesGrid").is_visible():
                 break
-            seen_stems.append(s.page.locator("#loopCardArea").inner_text())
+            if s.page.locator("[data-testid='mcq-retry-badge']").count() == 0:
+                seen_stems.append(s.page.locator("#loopCardArea").inner_text())
             s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
             s.page.locator("#mcqNextBtn").click()
 
