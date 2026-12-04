@@ -537,13 +537,7 @@
     background: var(--x-bg); border-color: var(--x-fg); color: var(--x-fg);
   }
 
-  /* Quiz-Only Focus Tab (🎯 問題だけ) */
-  .quiz-shell { max-width: 680px; margin: 0 auto; width: 100%; }
-  .quiz-bar {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-    padding: 8px 12px;
-  }
+  /* Unified Quiz-Only Details & Standby Options */
   details.quiz-details {
     background: var(--surface-2); border: 1px solid var(--border);
     border-radius: 11px; padding: 8px 12px;
@@ -557,6 +551,33 @@
     color: var(--accent); margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
   }
   .quiz-details-body { display: flex; flex-direction: column; gap: 10px; }
+
+  .standby-opts {
+    width: 100%; max-width: 380px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+    text-align: left;
+  }
+  .standby-opt-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--ink-muted); cursor: pointer;
+    line-height: 1.4;
+  }
+  .standby-opt-row input[type="checkbox"] { flex-shrink: 0; margin: 0; }
+  .standby-actions {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    width: 100%; max-width: 320px; margin-top: 4px;
+  }
+  .standby-actions > button.primary {
+    width: 100%; padding: 13px 24px; font-size: 16px; font-weight: 800;
+  }
+  .standby-actions > button:not(.primary) {
+    width: 100%; font-size: 13px;
+  }
+  .pquiz-subbar {
+    padding: 12px 14px; gap: 8px;
+  }
 
   /* Full-Screen Focus Study Overlay (body.focus-study-active) */
   .focus-topbar {
@@ -601,12 +622,11 @@
     min-height: 100dvh;
   }
   body.focus-study-active #tab-study > :not(#studyCardArea),
-  body.focus-study-active #tab-loop > :not(#loopCardArea),
-  body.focus-study-active #tab-pquiz > :not(#pqCardArea),
-  body.focus-study-active #tab-quiz .quiz-bar {
+  body.focus-study-active #tab-loop > :not(#loopCardArea) {
     display: none !important;
   }
   @media (max-width: 680px) {
+    .pc-shortcut-hint { display: none !important; }
     body.focus-study-active #appMain.container {
       padding-left: 10px; padding-right: 10px;
       padding-top: calc(60px + env(safe-area-inset-top));
@@ -639,10 +659,8 @@
       </div>
     </div>
     <nav class="nav-tabs" role="tablist" id="mainNav">
-      <button class="nav-tab" data-tab="quiz">🎯 問題だけ</button>
       <button class="nav-tab active" data-tab="study">今日の復習</button>
       <button class="nav-tab" data-tab="loop">🔁 周回特訓</button>
-      <button class="nav-tab" data-tab="pquiz">📐 型⇔日本語</button>
       <button class="nav-tab" data-tab="synonyms">🔗 意味グループ＆型</button>
       <button class="nav-tab" data-tab="schedule">間隔 &amp; 50語</button>
       <button class="nav-tab" data-tab="explorer">単語帳</button>
@@ -725,22 +743,7 @@
 </section>
 
 <main id="appMain" class="container" style="display:none;">
-  <!-- TAB 0: QUIZ-ONLY FOCUS MODE (🎯 問題だけ) -->
-  <section id="tab-quiz" class="tab-panel stack">
-    <div class="quiz-shell stack">
-      <div class="quiz-bar">
-        <div class="mode-bar" id="quizSourceBar">
-          <button class="mode-pill active" data-qsrc="study">📖 今日の復習</button>
-          <button class="mode-pill" data-qsrc="loop">🔁 周回特訓</button>
-          <button class="mode-pill" data-qsrc="pquiz">📐 型⇔日本語</button>
-        </div>
-        <button id="quizGoSetupBtn" class="ghost" style="font-size:12px;">⚙️ 条件を変える</button>
-      </div>
-      <div id="quizCardArea"></div>
-    </div>
-  </section>
-
-  <!-- TAB 1: STUDY -->
+  <!-- TAB 1: STUDY (Unified Review + Pattern <-> Japanese + Focus Quiz-Only) -->
   <section id="tab-study" class="tab-panel active stack">
     <div class="stat-strip">
       <div class="stat-box">
@@ -785,6 +788,7 @@
     <div class="row space-between">
       <div class="mode-bar" id="modeBar">
         <button class="mode-pill active" data-mode="auto">今日の復習（基本・英→日＋型）</button>
+        <button class="mode-pill" data-mode="pquiz">📐 型⇔日本語</button>
         <button class="mode-pill" data-mode="new10">新規 +10語</button>
         <button class="mode-pill" data-mode="new50">新規 +50語</button>
         <button class="mode-pill" data-mode="patterns">📐 型あり単語だけ</button>
@@ -804,9 +808,27 @@
       </div>
     </div>
 
+    <div id="studyPquizControls" class="card stack pquiz-subbar" style="display:none;">
+      <div class="row space-between" style="gap:8px;">
+        <div class="mode-bar" id="pqDirBar">
+          <button class="mode-pill active" data-dir="en2ja">📐 型 → 日本語</button>
+          <button class="mode-pill" data-dir="ja2en">🇯🇵 日本語 → 型</button>
+          <button class="mode-pill" data-dir="both">🔀 両方ミックス</button>
+        </div>
+        <div class="muted" id="pqStatsSummary" style="font-size:12px;"></div>
+      </div>
+      <div class="mode-bar" id="pqFilterBar">
+        <button class="mode-pill active" data-pq="core">厳選 重要型 (Stage 1–2)</button>
+        <button class="mode-pill" data-pq="due">今日の自動復習 (SRS)</button>
+        <button class="mode-pill" data-pq="weak">教材 ×/△ の型</button>
+        <button class="mode-pill" data-pq="rand20">ランダム 20問</button>
+        <button class="mode-pill" data-pq="all">全Stage すべて</button>
+      </div>
+    </div>
+
     <div id="studyCardArea"></div>
 
-    <div class="row space-between muted" style="font-size:12px; padding:0 4px;">
+    <div class="row space-between muted pc-shortcut-hint" style="font-size:12px; padding:0 4px;">
       <div>PC操作: <span class="kbd">Space</span> 答え / <span class="kbd">1</span> ❌ / <span class="kbd">2</span> 🔺 / <span class="kbd">3</span> レ / <span class="kbd">A</span> 発音 / <span class="kbd">H</span>・<span class="kbd">E</span> 段階ヒント</div>
       <div id="queueMeta"></div>
     </div>
@@ -916,37 +938,6 @@
 
     <!-- AI弱点特訓アシスタント（記憶博士プロンプト＆JSON取込パネル） -->
     <div id="loopAiPanel" class="ai-box stack"></div>
-  </section>
-
-  <!-- TAB: PATTERN <-> JAPANESE TRAINER (型⇔日本語 往復トレーニング) -->
-  <section id="tab-pquiz" class="tab-panel stack">
-    <div class="card stack">
-      <div class="row space-between">
-        <div>
-          <h2 style="margin:0; font-size:17px;">📐 単語の型 ⇔ 日本語 トレーニング</h2>
-          <div class="muted" style="font-size:13px;"><code>mention A to B</code> ⇄ <strong>「BにAのことを述べる」</strong> の双方向を、<code>❌ / 🔺 / レ</code> の自動間隔管理で反復できます。</div>
-        </div>
-      </div>
-
-      <div class="row space-between" style="gap:8px;">
-        <div class="mode-bar" id="pqDirBar">
-          <button class="mode-pill active" data-dir="en2ja">📐 型 → 日本語</button>
-          <button class="mode-pill" data-dir="ja2en">🇯🇵 日本語 → 型</button>
-          <button class="mode-pill" data-dir="both">🔀 両方ミックス</button>
-        </div>
-        <div class="muted" id="pqStatsSummary" style="font-size:12px;"></div>
-      </div>
-
-      <div class="mode-bar" id="pqFilterBar">
-        <button class="mode-pill active" data-pq="core">厳選 重要型 (Stage 1–2)</button>
-        <button class="mode-pill" data-pq="due">今日の自動復習 (SRS)</button>
-        <button class="mode-pill" data-pq="weak">教材 ×/△ の型</button>
-        <button class="mode-pill" data-pq="rand20">ランダム 20問</button>
-        <button class="mode-pill" data-pq="all">全Stage すべて</button>
-      </div>
-    </div>
-
-    <div id="pqCardArea"></div>
   </section>
 
   <!-- TAB 2: SYNONYM GROUPS & PATTERNS (意味が似た単語グループ＆型) -->
@@ -1707,6 +1698,7 @@ const EMBEDDED_BUNDLE = null;
     if (!s.customWords) s.customWords = [];
     if (!s.daily) s.daily = {};
     if (typeof s.showConfusable !== "boolean") s.showConfusable = false;
+    if (typeof s.quizOnlyMode !== "boolean") s.quizOnlyMode = false;
     if (!s.updatedAt) s.updatedAt = 0;
     if (!s.userHooks || typeof s.userHooks !== "object" || Array.isArray(s.userHooks)) s.userHooks = {};
     if (!s.latLog || typeof s.latLog !== "object" || Array.isArray(s.latLog)) s.latLog = {};
@@ -1741,46 +1733,24 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("showConfusableChk").checked = state.showConfusable;
   }
 
-  let quizSource = "study";
-  function isQuizFocusMode(source) {
-    const tab = document.getElementById("tab-quiz");
-    if (!tab || !tab.classList.contains("active")) return false;
-    return !source || quizSource === source;
+  function isQuizFocusMode() {
+    return Boolean(state && state.quizOnlyMode);
   }
   function getActiveHost(source) {
-    const map = { study: "studyCardArea", loop: "loopCardArea", pquiz: "pqCardArea" };
-    const origEl = document.getElementById(map[source]);
-    const quizEl = document.getElementById("quizCardArea");
-    if (isQuizFocusMode(source)) {
-      if (origEl) origEl.innerHTML = "";
-      return quizEl;
-    }
-    if (quizEl && document.querySelector(".nav-tab.active")?.dataset.tab !== "quiz") {
-      quizEl.innerHTML = "";
-    }
-    return origEl;
+    if (source === "loop") return document.getElementById("loopCardArea");
+    return document.getElementById("studyCardArea");
   }
   function renderQuizDetailsHtml(innerHtml) {
     const clean = (innerHtml || "").trim();
     if (!clean) return "";
     return `<details class="quiz-details"><summary>📖 詳細を見る</summary><div class="quiz-details-body">${clean}</div></details>`;
   }
-  function openQuizOnly(source, autoStart) {
-    quizSource = source;
-    document.querySelectorAll("#quizSourceBar .mode-pill").forEach(b => b.classList.toggle("active", b.dataset.qsrc === source));
-    if (autoStart) {
-      if (source === "study") sessionStarted = true;
-      else if (source === "loop") loopState.started = true;
-      else if (source === "pquiz") pqStarted = true;
-    }
-    switchTab("quiz");
-  }
 
   let focusSavedScrollY = null;
   function getActiveStudySource() {
     const activeTab = document.querySelector(".nav-tab.active")?.dataset.tab || "study";
-    if (activeTab === "quiz") return quizSource;
-    if (activeTab === "study" || activeTab === "loop" || activeTab === "pquiz") return activeTab;
+    if (activeTab === "study") return currentMode === "pquiz" ? "pquiz" : "study";
+    if (activeTab === "loop") return "loop";
     return null;
   }
   function syncFocusOverlay() {
@@ -1865,14 +1835,12 @@ const EMBEDDED_BUNDLE = null;
   function refreshActiveView() {
     const activeTab = document.querySelector(".nav-tab.active")?.dataset.tab || "study";
     tickOneHourTimer();
-    if (activeTab === "quiz") {
-      if (quizSource === "study") { if (!sessionStarted) buildQueue(currentMode); else renderStudy(); }
-      else if (quizSource === "loop") { if (typeof renderLoopTab === "function") { if (!loopState.started) buildLoopSession(); else renderLoopTab(); } }
-      else if (quizSource === "pquiz") renderPatternQuiz();
+    if (activeTab === "study") {
+      if (currentMode === "pquiz") renderPatternQuiz();
+      else if (!sessionStarted) buildQueue(currentMode);
+      else renderStudy();
     }
-    else if (activeTab === "study") { if (!sessionStarted) buildQueue(currentMode); else renderStudy(); }
     else if (activeTab === "loop") { if (typeof renderLoopTab === "function") { if (!loopState.started) buildLoopSession(); else renderLoopTab(); } }
-    else if (activeTab === "pquiz") renderPatternQuiz();
     else if (activeTab === "synonyms") renderSynonyms();
     else if (activeTab === "schedule") renderSchedule();
     else if (activeTab === "explorer") { renderHeatmap(); renderWordList(); }
@@ -2217,6 +2185,7 @@ const EMBEDDED_BUNDLE = null;
 
   const MODE_LABELS = {
     auto: "今日の復習（基本・英→日＋型）",
+    pquiz: "📐 型 ⇔ 日本語",
     new10: "新規 +10語（10語マイクロバッチ）",
     new50: "新規 +50語（1日分バッチ）",
     patterns: "📐 単語の型がある単語だけ演習",
@@ -2258,6 +2227,16 @@ const EMBEDDED_BUNDLE = null;
 
   function buildQueue(mode, customList = null, label = "") {
     currentMode = mode; customBatchLabel = label; sessionIndex = 0; sessionStarted = false;
+    const pqCtrl = document.getElementById("studyPquizControls");
+    if (pqCtrl) pqCtrl.style.display = mode === "pquiz" ? "" : "none";
+    document.querySelectorAll("#modeBar .mode-pill").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+    if (mode === "pquiz") {
+      stopLatency();
+      renderStats();
+      buildPqDeck(pqFilter);
+      return;
+    }
+    if (typeof pqStarted !== "undefined" && pqStarted) { pqStarted = false; stopPqTimer(); }
     if (customList) {
       sessionQueue = customList.map(w => ({ id: w.id, cardMode: "en2jp" }));
       renderStudy(); return;
@@ -2281,7 +2260,6 @@ const EMBEDDED_BUNDLE = null;
       const pool = allWords.filter(w => w.s <= 2 && w.ph && w.ph.toLowerCase().includes((w.w || "").toLowerCase().slice(0, Math.max(3, (w.w || "").length-2))));
       sessionQueue = pool.slice(0, 30).map(w => ({ id: w.id, cardMode: "cloze" }));
     }
-    document.querySelectorAll("#modeBar .mode-pill").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
     renderStudy();
   }
 
@@ -2427,29 +2405,31 @@ const EMBEDDED_BUNDLE = null;
       const title = customBatchLabel || MODE_LABELS[currentMode] || "復習セッション";
       const rem = sessionQueue.length - sessionIndex;
       metaEl.textContent = `待機中（対象 ${rem}語）`;
-      area.innerHTML = `<div class="flashcard empty-state stack" style="align-items:center; padding:38px 20px;">
+      area.innerHTML = `<div class="flashcard empty-state stack" style="align-items:center; padding:32px 18px;">
         <span class="badge accent" style="font-size:12px; padding:4px 12px;">準備完了・待機中</span>
-        <h2 style="margin:2px 0 0; font-size:21px;">${esc(title)}</h2>
-        <div style="font-size:28px; font-weight:800; color:var(--accent); font-variant-numeric:tabular-nums;">${sessionIndex > 0 ? `残り ${rem} / ${sessionQueue.length} 語` : `全 ${sessionQueue.length} 語`}</div>
-        <p class="muted" style="margin:0; max-width:440px; font-size:13px;">
-          「スタート」を押すまで単語もタイマーも動きません。<br>準備ができたら自分のペースで始めてください。
+        <h2 style="margin:2px 0 0; font-size:20px;">${esc(title)}</h2>
+        <div style="font-size:30px; font-weight:800; color:var(--accent); font-variant-numeric:tabular-nums;">${sessionIndex > 0 ? `残り ${rem} / ${sessionQueue.length} 語` : `全 ${sessionQueue.length} 語`}</div>
+        <p class="muted" style="margin:0; max-width:380px; font-size:13px;">
+          スタートを押すと問題だけの集中画面で始まります。
         </p>
-        <div class="row" style="justify-content:center; gap:14px; flex-wrap:wrap;">
-          <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="timerToggleChk" ${timerEnabled ? "checked" : ""} /> 2秒レスポンス計測を表示する（OFFで時間計測なし）
+        <div class="standby-opts">
+          <label class="standby-opt-row">
+            <input type="checkbox" id="timerToggleChk" ${timerEnabled ? "checked" : ""} /> <span>2秒レスポンス計測を表示</span>
+          </label>
+          <label class="standby-opt-row">
+            <input type="checkbox" id="quizOnlyModeChk" ${state.quizOnlyMode ? "checked" : ""} /> <span>🎯 問題だけ表示（詳細を折りたたむ）</span>
           </label>
           ${renderAutoHintControlHtml("studyAutoHint")}
         </div>
-        <div class="row" style="justify-content:center; margin-top:6px; gap:10px;">
-          <button id="startSessionBtn" class="primary" style="min-width:210px; padding:13px 26px; font-size:16px;">▶ ${sessionIndex > 0 ? "続きから再開" : "スタート"}</button>
-          ${!focus ? `<button id="startStudyQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
-          <button id="goSynBeforeStart">🔗 先に意味グループ＆型を見る</button>
+        <div class="standby-actions">
+          <button id="startSessionBtn" class="primary">▶ ${sessionIndex > 0 ? "続きから再開" : "スタート"}</button>
+          <button id="goSynBeforeStart" class="ghost">🔗 先に意味グループ＆型を見る</button>
         </div>
       </div>`;
       document.getElementById("timerToggleChk")?.addEventListener("change", e => { timerEnabled = e.target.checked; });
+      document.getElementById("quizOnlyModeChk")?.addEventListener("change", e => { state.quizOnlyMode = e.target.checked; saveState(); });
       bindAutoHintControl(area);
       document.getElementById("startSessionBtn")?.addEventListener("click", () => { sessionStarted = true; renderStudy(); });
-      document.getElementById("startStudyQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("study", true));
       document.getElementById("goSynBeforeStart")?.addEventListener("click", () => switchTab("synonyms"));
       return;
     }
@@ -2667,7 +2647,7 @@ const EMBEDDED_BUNDLE = null;
       mb.classList.remove("open");
       return;
     }
-    if (!document.getElementById("tab-study").classList.contains("active") && !isQuizFocusMode("study")) return;
+    if (!document.getElementById("tab-study").classList.contains("active") || currentMode === "pquiz") return;
     if (isTypingOrModalOpen(e)) return;
     if (!sessionStarted) {
       if ((e.code === "Space" || e.key === "Enter") && sessionQueue.length && sessionIndex < sessionQueue.length) {
@@ -3483,7 +3463,7 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function renderPatternQuiz() {
-    stopPqTimer(); syncFocusOverlay();
+    stopPqTimer(); renderStats(); syncFocusOverlay();
     if (!patPairs.length) buildPatternPairs();
     const focus = isQuizFocusMode("pquiz");
     const host = getActiveHost("pquiz");
@@ -3505,29 +3485,30 @@ const EMBEDDED_BUNDLE = null;
       const dirTxt = pqDir === "en2ja" ? "📐 型 → 日本語" : pqDir === "ja2en" ? "🇯🇵 日本語 → 型" : "🔀 型 ⇔ 日本語 ミックス";
       const filtTxt = { core:"厳選 重要型 (Stage 1–2)", due:"今日の自動復習 (SRS)", weak:"教材 ×/△ の型", rand20:"ランダム 20問", all:`全Stage すべて` }[pqFilter] || pqFilter;
       const rem = pqDeck.length - pqIdx;
-      host.innerHTML = `<div class="flashcard empty-state stack" style="align-items:center; padding:36px 20px;">
+      host.innerHTML = `<div class="flashcard empty-state stack" style="align-items:center; padding:32px 18px;">
         <span class="badge pat" style="font-size:12px; padding:4px 12px;">準備完了・待機中</span>
         <h3 style="margin:2px 0 0; font-size:20px;">${dirTxt} ｜ ${esc(filtTxt)}</h3>
-        <div style="font-size:28px; font-weight:800; color:var(--accent); font-variant-numeric:tabular-nums;">${pqIdx > 0 ? `残り ${rem} / ${pqDeck.length} 型` : `全 ${pqDeck.length} 型`}</div>
-        <p class="muted" style="margin:0; max-width:460px; font-size:13px;">
-          ${pqDir === "ja2en" ? "日本語の意味を見て、英語の型（例：mention A to B）をパッと出す練習です。" : pqDir === "en2ja" ? "英語の型（例：mention A to B）を見て、日本語の意味をパッと出す練習です。" : "型→日本語 と 日本語→型 をランダムに往復練習します。"}<br>
-          スタートを押すまで始まりません。
+        <div style="font-size:30px; font-weight:800; color:var(--accent); font-variant-numeric:tabular-nums;">${pqIdx > 0 ? `残り ${rem} / ${pqDeck.length} 型` : `全 ${pqDeck.length} 型`}</div>
+        <p class="muted" style="margin:0; max-width:400px; font-size:13px;">
+          ${pqDir === "ja2en" ? "日本語の意味を見て、英語の型（例：mention A to B）をパッと出す練習です。" : pqDir === "en2ja" ? "英語の型（例：mention A to B）を見て、日本語の意味をパッと出す練習です。" : "型→日本語 と 日本語→型 をランダムに往復練習します。"}
         </p>
-        <div class="row" style="justify-content:center; gap:14px; flex-wrap:wrap;">
-          <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="pqTimerChk" ${pqTimerOn ? "checked" : ""} /> 2秒レスポンス計測を表示する
+        <div class="standby-opts">
+          <label class="standby-opt-row">
+            <input type="checkbox" id="pqTimerChk" ${pqTimerOn ? "checked" : ""} /> <span>2秒レスポンス計測を表示</span>
+          </label>
+          <label class="standby-opt-row">
+            <input type="checkbox" id="pqQuizOnlyChk" ${state.quizOnlyMode ? "checked" : ""} /> <span>🎯 問題だけ表示（詳細を折りたたむ）</span>
           </label>
           ${renderAutoHintControlHtml("pqAutoHint")}
         </div>
-        <div class="row" style="justify-content:center; gap:10px; margin-top:4px;">
-          <button id="pqStartBtn" class="primary" style="min-width:210px; padding:13px 26px; font-size:16px;">▶ ${pqIdx > 0 ? "続きから再開" : "スタート"}</button>
-          ${!focus ? `<button id="pqStartQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
+        <div class="standby-actions">
+          <button id="pqStartBtn" class="primary">▶ ${pqIdx > 0 ? "続きから再開" : "スタート"}</button>
         </div>
       </div>`;
       document.getElementById("pqTimerChk").onchange = e => { pqTimerOn = e.target.checked; };
+      document.getElementById("pqQuizOnlyChk")?.addEventListener("change", e => { state.quizOnlyMode = e.target.checked; saveState(); });
       bindAutoHintControl(host);
       document.getElementById("pqStartBtn").onclick = () => { pqStarted = true; pqRevealed = false; renderPatternQuiz(); };
-      document.getElementById("pqStartQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("pquiz", true));
       return;
     }
 
@@ -3661,9 +3642,9 @@ const EMBEDDED_BUNDLE = null;
   document.querySelectorAll("#pqDirBar .mode-pill").forEach(b => b.addEventListener("click", () => { pqDir = b.dataset.dir; buildPqDeck(pqFilter); }));
   document.querySelectorAll("#pqFilterBar .mode-pill").forEach(b => b.addEventListener("click", () => buildPqDeck(b.dataset.pq)));
 
-  // Keyboard shortcuts for Pattern tab too
+  // Keyboard shortcuts for Pattern mode inside Study tab
   document.addEventListener("keydown", e => {
-    if (!document.getElementById("tab-pquiz").classList.contains("active") && !isQuizFocusMode("pquiz")) return;
+    if (!document.getElementById("tab-study").classList.contains("active") || currentMode !== "pquiz") return;
     if (isTypingOrModalOpen(e)) return;
     if (!pqStarted) {
       if ((e.code === "Space" || e.key === "Enter") && pqDeck.length && pqIdx < pqDeck.length) { e.preventDefault(); pqStarted = true; renderPatternQuiz(); }
@@ -5046,22 +5027,24 @@ const EMBEDDED_BUNDLE = null;
           「スタート」を押すまで問題もタイマーも動きません。<br>
           基準秒：英→日 <strong>≤${(thEn.fast/1000).toFixed(1)}s即答</strong> / 日→英 <strong>≤${(thJa.fast/1000).toFixed(1)}s即答</strong> / 4択 <strong>≤${(thMcq.fast/1000).toFixed(1)}s即答</strong>
         </p>
-        <div class="row" style="justify-content:center; gap:14px; flex-wrap:wrap;">
-          <label class="muted" style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="loopTimerChk" ${loopState.timerOn ? "checked" : ""} /> 想起スピード計測バーを表示する
+        <div class="standby-opts">
+          <label class="standby-opt-row">
+            <input type="checkbox" id="loopTimerChk" ${loopState.timerOn ? "checked" : ""} /> <span>想起スピード計測バーを表示</span>
+          </label>
+          <label class="standby-opt-row">
+            <input type="checkbox" id="loopQuizOnlyChk" ${state.quizOnlyMode ? "checked" : ""} /> <span>🎯 問題だけ表示（詳細を折りたたむ）</span>
           </label>
           ${renderAutoHintControlHtml("loopAutoHint")}
         </div>
-        <div class="row" style="justify-content:center; margin-top:6px; gap:10px;">
-          <button id="loopStartBtn" class="primary" style="min-width:220px; padding:13px 28px; font-size:16px;">▶ ${loopState.idx > 0 || loopState.round > 1 ? "続きから再開" : "スタート"}</button>
-          ${!focus ? `<button id="loopStartQuizOnlyBtn">🎯 問題だけ画面で始める</button>` : ""}
-          ${loopState.idx > 0 || loopState.round > 1 ? `<button id="loopRestartBtn">🔄 最初から組み直す</button>` : ""}
+        <div class="standby-actions">
+          <button id="loopStartBtn" class="primary">▶ ${loopState.idx > 0 || loopState.round > 1 ? "続きから再開" : "スタート"}</button>
+          ${loopState.idx > 0 || loopState.round > 1 ? `<button id="loopRestartBtn" class="ghost">🔄 最初から組み直す</button>` : ""}
         </div>
       </div>`;
       document.getElementById("loopTimerChk")?.addEventListener("change", e => { loopState.timerOn = e.target.checked; });
+      document.getElementById("loopQuizOnlyChk")?.addEventListener("change", e => { state.quizOnlyMode = e.target.checked; saveState(); });
       bindAutoHintControl(host);
       document.getElementById("loopStartBtn")?.addEventListener("click", () => { loopState.started = true; renderLoopTab(); });
-      document.getElementById("loopStartQuizOnlyBtn")?.addEventListener("click", () => openQuizOnly("loop", true));
       document.getElementById("loopRestartBtn")?.addEventListener("click", () => buildLoopSession(loopState.customLabel ? loopState.setWords : null, loopState.customLabel));
       return;
     }
@@ -6912,7 +6895,7 @@ const EMBEDDED_BUNDLE = null;
   });
 
   document.addEventListener("keydown", e => {
-    if (!document.getElementById("tab-loop").classList.contains("active") && !isQuizFocusMode("loop")) return;
+    if (!document.getElementById("tab-loop").classList.contains("active")) return;
     if (isTypingOrModalOpen(e)) return;
     if (loopState.finished) return;
     if (!loopState.started) {
@@ -6960,24 +6943,22 @@ const EMBEDDED_BUNDLE = null;
 
   // --- Tabs ---
   function switchTab(name) {
-    if (name !== "study" && !(name === "quiz" && quizSource === "study") && sessionStarted) { sessionStarted = false; stopLatency(); }
-    if (name !== "loop" && !(name === "quiz" && quizSource === "loop") && loopState.started) { loopState.started = false; stopLoopTimer(); }
-    if (name !== "pquiz" && !(name === "quiz" && quizSource === "pquiz") && pqStarted) { pqStarted = false; stopPqTimer(); }
-    if (name !== "quiz") {
-      const qArea = document.getElementById("quizCardArea");
-      if (qArea) qArea.innerHTML = "";
+    if (name === "pquiz") {
+      switchTab("study");
+      buildQueue("pquiz");
+      return;
     }
+    if (name === "quiz") name = "study";
+    if (name !== "study" && sessionStarted) { sessionStarted = false; stopLatency(); }
+    if (name !== "study" && pqStarted) { pqStarted = false; stopPqTimer(); }
+    if (name !== "loop" && loopState.started) { loopState.started = false; stopLoopTimer(); }
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
     document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${name}`));
-    if (name === "quiz") {
-      document.querySelectorAll("#quizSourceBar .mode-pill").forEach(b => b.classList.toggle("active", b.dataset.qsrc === quizSource));
-      if (quizSource === "study") renderStudy();
-      else if (quizSource === "loop") { if (!loopState.initialized) buildLoopSession(); else renderLoopTab(); }
-      else if (quizSource === "pquiz") { if (!pqDeck.length && !pqStarted) buildPqDeck(pqFilter); else renderPatternQuiz(); }
+    if (name === "study") {
+      if (currentMode === "pquiz") { if (!pqDeck.length && !pqStarted) buildPqDeck(pqFilter); else renderPatternQuiz(); }
+      else renderStudy();
     }
-    if (name === "study") renderStudy();
     if (name === "loop") { if (!loopState.initialized) buildLoopSession(); else renderLoopTab(); }
-    if (name === "pquiz") { if (!pqDeck.length && !pqStarted) buildPqDeck(pqFilter); else renderPatternQuiz(); }
     if (name === "synonyms") renderSynonyms();
     if (name === "schedule") renderSchedule();
     if (name === "explorer") { renderHeatmap(); renderWordList(); }
@@ -6996,16 +6977,6 @@ const EMBEDDED_BUNDLE = null;
       }
     }
   });
-  document.querySelectorAll("#quizSourceBar .mode-pill").forEach(b => b.addEventListener("click", () => {
-    const src = b.dataset.qsrc;
-    if (!src || src === quizSource) return;
-    if (quizSource === "study" && sessionStarted) { sessionStarted = false; stopLatency(); }
-    if (quizSource === "loop" && loopState.started) { loopState.started = false; stopLoopTimer(); }
-    if (quizSource === "pquiz" && pqStarted) { pqStarted = false; stopPqTimer(); }
-    quizSource = src;
-    switchTab("quiz");
-  }));
-  document.getElementById("quizGoSetupBtn")?.addEventListener("click", () => switchTab(quizSource));
   document.querySelectorAll("#modeBar .mode-pill").forEach(b => b.addEventListener("click", () => buildQueue(b.dataset.mode)));
 
   function bootApp() {

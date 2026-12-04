@@ -394,12 +394,12 @@ def test_T4_06_custom_word_and_backup_workflow(env: TestEnv) -> None:
 
 
 def test_T4_07_multi_tab_cross_session_journey(env: TestEnv) -> None:
-    """Traverse all 7 tabs with real interactions, toggle dark theme, reload and verify persistence."""
+    """Traverse all 6 tabs with real interactions, toggle dark theme, reload and verify persistence."""
     with env.new_session() as s:
         boot_with_synthetic(s.page, s.base_url)
         upload_ai_pack(s.page, fixture_path("synthetic_ai_pack.json")) if False else None
 
-        for tab in ("study", "loop", "pquiz", "synonyms", "schedule", "explorer", "wiki"):
+        for tab in ("study", "loop", "synonyms", "schedule", "explorer", "wiki"):
             switch_tab(s.page, tab)
             assert s.page.locator(f"#tab-{tab}.active").is_visible()
 

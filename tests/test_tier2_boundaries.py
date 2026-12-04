@@ -31,11 +31,11 @@ from harness import (
 
 
 def test_T2_01_minimal_bundle_without_meta_no_crash(env: TestEnv) -> None:
-    """Minimal BYO JSON without `meta` boots and visits all 7 tabs without throwing (B6)."""
+    """Minimal BYO JSON without `meta` boots and visits all 6 tabs without throwing (B6)."""
     with env.new_session() as s:
         open_app(s.page, s.base_url)
         upload_bundle(s.page, fixture_path("minimal_bundle_no_meta.json"))
-        for tab in ("study", "loop", "pquiz", "synonyms", "schedule", "explorer", "wiki"):
+        for tab in ("study", "loop", "synonyms", "schedule", "explorer", "wiki"):
             switch_tab(s.page, tab)
             s.page.wait_for_timeout(80)
         s.assert_no_errors()
@@ -492,8 +492,9 @@ def test_T2_13_bundle_reload_resets_stale_caches(env: TestEnv) -> None:
     """Reloading a different BYO bundle via #reloadBundleInput clears stale patPairs & loopState caches (B11)."""
     with env.new_session() as s:
         boot_with_synthetic(s.page, s.base_url)
-        # Initialize both Pattern SRS and Loop tabs with the 36-word bundle
-        switch_tab(s.page, "pquiz")
+        # Initialize both Pattern SRS (inside Study) and Loop tabs with the 36-word bundle
+        switch_tab(s.page, "study")
+        s.page.locator("#modeBar button[data-mode='pquiz']").click()
         switch_tab(s.page, "loop")
         select_loop_target(s.page, "stage_batch")
         s.page.locator("#loopStageSel").select_option("3")
@@ -504,9 +505,10 @@ def test_T2_13_bundle_reload_resets_stale_caches(env: TestEnv) -> None:
         s.page.wait_for_timeout(300)
 
         # Verify Pattern SRS reflects only the 3 minimal words (no stale 36-word patPairs)
-        switch_tab(s.page, "pquiz")
+        switch_tab(s.page, "study")
+        s.page.locator("#modeBar button[data-mode='pquiz']").click()
         s.page.locator("#pqFilterBar button[data-pq='all']").click()
-        pq_txt = s.page.locator("#pqStatsSummary").inner_text() + " " + s.page.locator("#pqCardArea").inner_text()
+        pq_txt = s.page.locator("#pqStatsSummary").inner_text() + " " + s.page.locator("#studyCardArea").inner_text()
         # minimal bundle has only 3 pattern words (discuss, provide, prevent)
         assert "compel" not in pq_txt and "attribute" not in pq_txt
         m = __import__("re").search(r"(\d+)\s*問", pq_txt)
@@ -611,7 +613,7 @@ def test_T2_17_mobile_viewport_no_overflow_and_compact_topbar(env: TestEnv) -> N
     """Mobile viewport (390x844) has zero horizontal overflow and sticky .topbar height <= 125px (B17)."""
     with env.new_session(viewport={"width": 390, "height": 844}) as s:
         boot_with_synthetic(s.page, s.base_url)
-        for tab in ("study", "loop", "pquiz", "synonyms", "schedule", "explorer", "wiki"):
+        for tab in ("study", "loop", "synonyms", "schedule", "explorer", "wiki"):
             switch_tab(s.page, tab)
             s.page.wait_for_timeout(80)
             metrics = s.page.evaluate(
@@ -687,8 +689,11 @@ def test_T2_19_progressive_auto_hints_across_study_and_pquiz(env: TestEnv) -> No
             "Auto-hint must stop after answer is revealed"
         )
 
-        # 2. Pattern SRS tab: set auto-hint OFF -> no auto-reveal, manual step-lock works
-        switch_tab(s.page, "pquiz")
+        # 2. Pattern SRS mode inside Study tab: set auto-hint OFF -> no auto-reveal, manual step-lock works
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
+        switch_tab(s.page, "study")
+        s.page.locator("#modeBar button[data-mode='pquiz']").click()
         s.page.locator("#pqAutoHintIntervalSel").select_option("off")
         s.page.locator("#pqStartBtn").click()
         s.page.locator("#pqHintsHost button[data-hstep='1']").wait_for(state="visible")
