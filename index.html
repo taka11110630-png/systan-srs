@@ -216,6 +216,11 @@
     font-size: clamp(32px, 5.5vw, 46px); font-weight: 800; letter-spacing: -0.02em;
     line-height: 1.15; margin: 4px 0 8px;
   }
+  .headword.pattern-headword {
+    font-size: clamp(24px, 5.2vw, 38px);
+    line-height: 1.25;
+    word-break: break-word;
+  }
   .ipa { font-size: 15px; color: var(--ink-muted); }
   .cloze-prompt { font-size: clamp(19px, 3vw, 25px); font-weight: 700; line-height: 1.45; margin: 12px auto; max-width: 640px; }
   .cloze-blank { display: inline-block; min-width: 92px; border-bottom: 3px solid var(--accent); color: var(--accent); padding: 0 6px; margin: 0 4px; white-space: pre; }
@@ -946,7 +951,7 @@
       <div class="row space-between">
         <div>
           <h2 style="margin:0; font-size:17px;">🔗 意味が似た単語グループ ＆ 単語の型（語法）</h2>
-          <div class="muted" style="font-size:13px;">似ている意味の単語をまとめて整理し、<code>mention A to B</code> や <code>judging from A</code> のような<strong>単語の型</strong>をセットで覚えられます。</div>
+          <div class="muted" style="font-size:13px;">似ている意味の単語をまとめて整理し、<code>mention O</code> や <code>provide A with B</code> のような<strong>単語の型</strong>をセットで覚えられます。</div>
         </div>
       </div>
       <div class="row" style="gap:8px;">
@@ -2283,27 +2288,61 @@ const EMBEDDED_BUNDLE = null;
     latencyRaf = requestAnimationFrame(tick);
   }
 
-  function fmtPat(p) {
-    return String(p || "")
-      .replace(/\bthat S \+ \(should\) 原形V/g, "that〜 (should 原形)")
-      .replace(/\(that\) S \+ \(should\) 原形V/g, "(that)〜 (should 原形)")
-      .replace(/\bthat S \+ V\b/g, "that〜")
-      .replace(/\(that\) S \+ V\b/g, "(that)〜")
-      .replace(/\b(Apparently|Moreover|Nevertheless),\s*S \+ V\.?/g, "$1, 〜")
-      .replace(/\bS \+ V; therefore, S \+ V\b/g, "〜; therefore, 〜")
-      .replace(/\bimmediately S \+ V\b/g, "immediately〜")
-      .replace(/\bunless S \+ 現在形V\b/g, "unless〜（現在形）")
+  function formatStasapEn(en) {
+    let s = String(en || "");
+    if (!s) return s;
+    const hasB = /\bB\b/.test(s);
+    if (!hasB) {
+      s = s.replace(/\bA\b/g, "O");
+    } else if (/^\s*(?:mention|explain|suggest|propose|report|describe|introduce|confess|admit|announce|declare|state)\s+A\s+to\s+B\b/i.test(s)) {
+      s = s.replace(/\bA\s+to\s+B\b/g, "O to 人");
+    }
+    s = s
+      .replace(/\bthat S \+ \(should\) 原形V/g, "that SV (should 原形)")
+      .replace(/\(that\) S \+ \(should\) 原形V/g, "(that) SV (should 原形)")
+      .replace(/\bthat S \+ V\b/g, "that SV")
+      .replace(/\(that\) S \+ V\b/g, "(that) SV")
+      .replace(/\b(Apparently|Moreover|Nevertheless),\s*S \+ V\.?/g, "$1, SV")
+      .replace(/\bS \+ V; therefore, S \+ V\b/g, "SV; therefore, SV")
+      .replace(/\bimmediately S \+ V\b/g, "immediately SV")
+      .replace(/\bunless S \+ 現在形V\b/g, "unless SV（現在形）")
       .replace(/\bin spite of S \+ V（節）/g, "in spite of 節（文）")
       .replace(/\botherwise S would V\b/g, "otherwise 〜 would V")
-      .replace(/\bunless S don't\b/g, "unless 〜 don't");
+      .replace(/\bunless S don't\b/g, "unless 〜 don't")
+      .replace(/\bto V\b/g, "to do")
+      .replace(/\bVing\b/g, "~ing");
+    return s;
+  }
+
+  function fmtPat(p) {
+    const raw = String(p || "");
+    if (!raw || /^(⚠️|★|Q:|⇔)/.test(raw.trim())) return raw;
+    const eqIdx = raw.search(/[＝=]/);
+    if (eqIdx > 0) {
+      return formatStasapEn(raw.slice(0, eqIdx)) + raw.slice(eqIdx);
+    }
+    const parIdx = raw.search(/[（「]/);
+    if (parIdx > 0) {
+      return formatStasapEn(raw.slice(0, parIdx)) + raw.slice(parIdx);
+    }
+    return formatStasapEn(raw);
   }
 
   function renderPatternHtml(patterns) {
     if (!patterns || !patterns.length) return "";
+    const unique = [];
+    const seen = new Set();
+    for (const p of patterns) {
+      const s = fmtPat(p).trim();
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      unique.push(s);
+    }
+    if (!unique.length) return "";
     return `<div class="pattern-box">
       <div class="pattern-title">📐 単語の型（語法・コロケーション）</div>
       <div class="pattern-pills">
-        ${patterns.map(p => { const s = fmtPat(p); return `<span class="pat-chip ${s.startsWith("⚠️") ? "trap" : ""}">${esc(s)}</span>`; }).join("")}
+        ${unique.map(s => `<span class="pat-chip ${s.startsWith("⚠️") ? "trap" : ""}">${esc(s)}</span>`).join("")}
       </div>
     </div>`;
   }
@@ -2463,8 +2502,9 @@ const EMBEDDED_BUNDLE = null;
         : esc(en);
       frontHtml = `<div class="cloze-prompt">${masked}</div><div class="muted" style="font-size:14px;">${esc(jp)}</div>`;
     } else {
+      const primaryPat = getPrimaryVerbPattern(w);
       frontHtml = `
-        <div class="headword">${esc(w.w)}</div>
+        <div class="headword${primaryPat ? " pattern-headword" : ""}">${esc(primaryPat || w.w)}</div>
         <div class="row" style="justify-content:center; gap:8px;">
           ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
           <button id="audioWordBtn" class="ghost" style="font-size:13px;">🔊 発音</button>
@@ -3355,7 +3395,7 @@ const EMBEDDED_BUNDLE = null;
       en = lhs.replace(/\s+/g, " ").replace(/^[ ・/]+|[ ・/]+$/g, "");
       ja = ja.replace(/^[ ・/]+|[ ・/]+$/g, "");
     } else {
-      const m = pat.match(/^([A-Za-z0-9\s\(\)\[\]\+\-\'\/\.~〜,]+?)\s*[（「](.+?)[）」]\s*$/);
+      const m = pat.match(/^([A-Za-z0-9\s\(\)\[\]\+\-\'\/\.~〜,人モノ理由]+?)\s*[（「](.+?)[）」]\s*$/);
       if (!m) return null;
       en = m[1].replace(/\s+/g, " ").replace(/^[ ・/]+|[ ・/]+$/g, "");
       ja = m[2].replace(/^[ ・/]+|[ ・/]+$/g, "");
@@ -3435,7 +3475,7 @@ const EMBEDDED_BUNDLE = null;
 
   function makePatternHint(en) {
     return en.split(" ").map(tok => {
-      if (/^[ABV]$|^(Ving|to|of|for|from|with|as|by|on|in|at|that〜|\(that\)〜|\(should|原形\))$/.test(tok)) return tok;
+      if (/^[ABOV]$|^(Ving|~ing|do|SV|to|of|for|from|with|as|by|on|in|at|that〜|\(that\)〜|\(should|原形\)|人|モノ|理由)$/.test(tok)) return tok;
       if (tok.length <= 2) return tok[0] + "_";
       return tok[0] + "_".repeat(Math.min(5, tok.length - 1));
     }).join(" ");
@@ -3490,7 +3530,7 @@ const EMBEDDED_BUNDLE = null;
         <h3 style="margin:2px 0 0; font-size:20px;">${dirTxt} ｜ ${esc(filtTxt)}</h3>
         <div style="font-size:30px; font-weight:800; color:var(--accent); font-variant-numeric:tabular-nums;">${pqIdx > 0 ? `残り ${rem} / ${pqDeck.length} 型` : `全 ${pqDeck.length} 型`}</div>
         <p class="muted" style="margin:0; max-width:400px; font-size:13px;">
-          ${pqDir === "ja2en" ? "日本語の意味を見て、英語の型（例：mention A to B）をパッと出す練習です。" : pqDir === "en2ja" ? "英語の型（例：mention A to B）を見て、日本語の意味をパッと出す練習です。" : "型→日本語 と 日本語→型 をランダムに往復練習します。"}
+          ${pqDir === "ja2en" ? "日本語の意味を見て、英語の型（例：mention O / provide A with B）をパッと出す練習です。" : pqDir === "en2ja" ? "英語の型（例：mention O / provide A with B）を見て、日本語の意味をパッと出す練習です。" : "型→日本語 と 日本語→型 をランダムに往復練習します。"}
         </p>
         <div class="standby-opts">
           <label class="standby-opt-row">
@@ -3797,7 +3837,9 @@ const EMBEDDED_BUNDLE = null;
       if (!s || /^(⚠️|★|Q:|⇔|＝|=)/.test(s)) continue;
       s = s.replace(/\(should\s*原形\)/g, "(should + V)");
       s = s.replace(/[（「][^）」]*[）」]/g, "");
-      s = s.replace(/[\u3040-\u30ff\u3400-\u9fff]+.*$/g, "").trim();
+      const eqIdx = s.search(/[＝=]/);
+      if (eqIdx > 0) s = s.slice(0, eqIdx).trim();
+      s = s.replace(/[\u3040-\u309f\u30a0-\u30ff]+.*$/g, "").trim();
       s = s.replace(/\s+/g, " ").replace(/^[ ・/.,]+|[ ・/.,]+$/g, "");
       if (s.length >= 3 && /[A-Za-z]{2,}/.test(s)) {
         const k = s.toLowerCase();
@@ -3807,18 +3849,26 @@ const EMBEDDED_BUNDLE = null;
     if (!out.length && isVerbWord(w)) {
       const hw = (w.w || "").toLowerCase();
       const joined = (w.pt || []).join(" ");
-      if (/avoid\s*\+\s*Ving/i.test(joined)) out.push("avoid Ving");
-      else if (/quit\s+drinking|動名詞を目的語/i.test(joined)) out.push(`${w.w} Ving`);
-      else if (/\+\s*to\s*V.*Vingは不可/i.test(joined)) out.push(`${w.w} to V`);
-      else if (VT_TRAP_MAP[hw]) out.push(`${w.w} A`);
+      if (/avoid\s*\+\s*Ving/i.test(joined)) out.push("avoid ~ing");
+      else if (/quit\s+drinking|動名詞を目的語/i.test(joined)) out.push(`${w.w} ~ing`);
+      else if (/\+\s*to\s*V.*Vingは不可/i.test(joined)) out.push(`${w.w} to do`);
+      else if (VT_TRAP_MAP[hw]) out.push(`${w.w} O`);
       else if (w.rel) {
         for (const chunk of w.rel.split("/").map(x => x.trim())) {
           const clean = chunk.replace(/[（「][^）」]*[）」]/g, "").replace(/[\u3040-\u30ff\u3400-\u9fff]+.*$/g, "").trim();
-          if (clean.toLowerCase().startsWith(hw + " ") && clean.length <= 32) { out.push(clean); break; }
+          if (clean.toLowerCase().startsWith(hw + " ") && clean.length <= 32) { out.push(formatStasapEn(clean)); break; }
         }
       }
     }
     return out.slice(0, 3);
+  }
+
+  function getPrimaryVerbPattern(w) {
+    if (!w || !isVerbWord(w)) return null;
+    const hw = (w.w || "").toLowerCase();
+    if (VT_TRAP_MAP[hw]) return `${w.w} O`;
+    const skels = extractVerbSkeletons(w);
+    return skels.length ? skels[0] : null;
   }
 
   function extractJapanesePatPrompts(w) {
@@ -5223,15 +5273,17 @@ const EMBEDDED_BUNDLE = null;
     const pTri = previewNext(c, "tri", 3000);
     const pOk = previewNext(c, "ok", 1100);
 
+    const primaryPat = getPrimaryVerbPattern(w);
+    const extraSkels = primaryPat ? skels.filter(sk => sk.toLowerCase() !== primaryPat.toLowerCase()) : skels;
     const frontStageHtml = isEn2Ja ? `
-      <div class="headword">${esc(w.w)}</div>
+      <div class="headword${primaryPat ? " pattern-headword" : ""}">${esc(primaryPat || w.w)}</div>
       <div class="row" style="justify-content:center; gap:8px;">
         ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
         <button id="lfSpkFront" class="ghost" style="font-size:13px;">🔊 発音</button>
       </div>
-      ${!focus && skels.length ? `
+      ${!focus && extraSkels.length ? `
         <div class="skeleton-wrap">
-          ${skels.map(sk => `<span class="skeleton-chip">📐 ${esc(sk)}</span>`).join("")}
+          ${extraSkels.map(sk => `<span class="skeleton-chip">📐 ${esc(sk)}</span>`).join("")}
         </div>
         <div class="muted" style="font-size:12px; margin-top:4px;">💡 <strong>単語＋型の骨格</strong>から日本語（「誰に・何を〜するか」）を即答しよう！</div>
       ` : ""}

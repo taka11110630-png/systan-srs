@@ -1475,3 +1475,37 @@ def test_T1_49_auto_save_remote_ai_reviews_on_sync(env: TestEnv) -> None:
         assert s.page.locator(".gem-quiz-box").count() >= 1
         s.assert_no_errors()
 
+
+def test_T1_50_stasap_verb_pattern_front_and_notation(env: TestEnv) -> None:
+    """Verb cards show Stasap-style patterns on the front (e.g. mention O, provide A with B, prevent O from ~ing, enable O to do), while non-verbs show headword only."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # 1. Verify Stasap notation in Synonyms tab
+        switch_tab(s.page, "synonyms")
+        syn_txt = s.page.locator("#synGroupList").inner_text()
+        assert "discuss O" in syn_txt, f"Expected 'discuss O' in synonyms tab"
+        assert "mention O to 人" in syn_txt, f"Expected 'mention O to 人' in synonyms tab"
+        assert "provide A with B" in syn_txt, f"Expected 'provide A with B' in synonyms tab"
+
+        # 2. Verify Study card front renders Stasap pattern in synonym group drill on mobile viewport
+        s.page.set_viewport_size({"width": 390, "height": 844})
+        s.page.locator(".syn-drill-btn").first.click()
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyCardArea #revealBtn").wait_for(state="visible")
+        hw_txt = s.page.locator("#studyCardArea .headword").inner_text().strip()
+        assert hw_txt in ("discuss O", "explain O to 人", "mention O", "inform A of B"), f"Unexpected headword: {hw_txt}"
+        overflow = s.page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+        assert not overflow, "Horizontal overflow detected on mobile Study card with pattern headword"
+
+        # 3. Verify patterns mode shows Stasap notation (~ing / to do) on card front
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
+        s.page.locator("#modeBar button[data-mode='patterns']").click()
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyCardArea #revealBtn").wait_for(state="visible")
+        pat_hw = s.page.locator("#studyCardArea .headword").inner_text().strip()
+        assert " " in pat_hw, f"Expected verb pattern on front in patterns mode, got: {pat_hw}"
+        s.assert_no_errors()
+
+
