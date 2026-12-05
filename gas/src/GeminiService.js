@@ -1,9 +1,9 @@
 // ===== Gemini API 連携モジュール (GeminiService.js) =====
 // GAS Script Properties:
 //   GEMINI_API_KEY : Gemini API key (required for gemini_assist)
-//   GEMINI_MODEL   : Optional model ID (default: gemini-2.5-flash)
+//   GEMINI_MODEL   : Optional model ID (default: gemini-2.5-flash-lite)
 
-const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
+const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash-lite';
 const GEMINI_MAX_WORDS = 10;
 const GEMINI_ALLOWED_FAMILIES = [
   'transitive_trap',
@@ -113,7 +113,8 @@ function buildGeminiResponseSchema_() {
                 choices: { type: 'ARRAY', items: { type: 'STRING' } },
                 answer: { type: 'INTEGER' },
                 why: { type: 'STRING' },
-                trap: { type: 'STRING' }
+                trap: { type: 'STRING' },
+                hints: { type: 'ARRAY', items: { type: 'STRING' } }
               }
             }
           }
@@ -147,6 +148,7 @@ function buildGeminiRequest_(words, options) {
     'システム英単語・スタディサプリ英語の標準的な語法・文法の根拠を優先してください。',
     '不確かな語源は捏造せず、不明な場合は hook.et を空文字 "" にしてください。',
     'mini_quiz の choices は必ず異なる4つの選択肢にし、answer は正解の0始まり整数(0〜3)にしてください。',
+    'mini_quiz.hints には、正解語句を直接書かずに段階的に導く短い日本語ヒントを3つ含めてください。',
     '出力は指定された JSON スキーマに厳密に従ってください。'
   ].join('\n');
 
@@ -243,6 +245,14 @@ function normalizeGeminiMiniQuiz_(rawQuiz, wid, defaultLevel) {
     ? (trapRaw.indexOf('⚠️') === 0 ? trapRaw : `⚠️ ${trapRaw}`)
     : '⚠️ 文脈と語法の型を確認して選びましょう';
 
+  const hints = Array.isArray(rawQuiz.hints)
+    ? rawQuiz.hints
+        .filter((h) => typeof h === 'string')
+        .map((h) => trimStr_(h, 200))
+        .filter(Boolean)
+        .slice(0, 4)
+    : [];
+
   return {
     id: `gem-${wid}-${Date.now().toString(36)}`,
     wid,
@@ -254,7 +264,8 @@ function normalizeGeminiMiniQuiz_(rawQuiz, wid, defaultLevel) {
     answer: ans,
     why: trimStr_(rawQuiz.why, 280),
     trap,
-    confusable_wids: []
+    confusable_wids: [],
+    hints
   };
 }
 

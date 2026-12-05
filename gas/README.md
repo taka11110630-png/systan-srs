@@ -114,7 +114,7 @@ npm run setup -- <YOUR_SCRIPT_ID> --pull
 
 1. GAS エディタ（`npx clasp open-script`）の **プロジェクトの設定 → スクリプト プロパティ** に以下を追加：
    - `GEMINI_API_KEY`: Google AI Studio で取得した API キー
-   - `GEMINI_MODEL`（任意）: 既定は `gemini-2.5-flash`
+   - `GEMINI_MODEL`（任意）: 既定は `gemini-2.5-flash-lite`
 2. コードを反映し、初回のみ外部通信権限（`script.external_request`）を承認：
    ```bash
    cd gas
@@ -123,7 +123,7 @@ npm run setup -- <YOUR_SCRIPT_ID> --pull
    その後 GAS エディタで `authorizeExternalRequest` を 1 回だけ「実行」して権限を承認します。
 3. 疎通確認：
    ```bash
-   npm run smoke            # ping で gemini=ON(gemini-2.5-flash) を確認
+   npm run smoke            # ping で gemini=ON(gemini-2.5-flash-lite) を確認
    npm run smoke -- --gemini # 1語だけの軽量生成テスト（任意）
    ```
 

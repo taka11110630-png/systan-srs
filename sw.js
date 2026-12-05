@@ -1,4 +1,4 @@
-const CACHE_NAME = "systan-srs-shell-v14";
+const CACHE_NAME = "systan-srs-shell-v15";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

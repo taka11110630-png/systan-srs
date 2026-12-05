@@ -1762,7 +1762,7 @@ const EMBEDDED_BUNDLE = null;
             hooksObj[it.wid] = { ...it.hook, src: "gemini" };
           }
           if (it && it.mini_quiz && Array.isArray(it.mini_quiz.choices) && it.mini_quiz.choices.length === 4) {
-            clozeArr.push({ ...it.mini_quiz, wid: it.wid });
+            clozeArr.push({ ...it.mini_quiz, wid: it.wid, hints: sanitizeQuestionHints(it.mini_quiz.hints) });
           }
         }
       }
@@ -4666,7 +4666,7 @@ const EMBEDDED_BUNDLE = null;
       const data = await res.json();
       if (!data || !data.ok) throw new Error((data && data.error) || "GAS通信エラー");
       if (data.geminiConfigured) {
-        if (stEl) stEl.textContent = `✅ Gemini API 連携OK（モデル: ${data.geminiModel || "gemini-2.5-flash"} / GAS v${data.version || "?"}）`;
+        if (stEl) stEl.textContent = `✅ Gemini API 連携OK（モデル: ${data.geminiModel || "gemini-2.5-flash-lite"} / GAS v${data.version || "?"}）`;
         toast("🤖 Gemini API 接続OK！");
       } else {
         if (stEl) stEl.textContent = "⚠️ GAS側で GEMINI_API_KEY が未設定です（GAS スクリプトプロパティに設定してください）";
@@ -8496,7 +8496,7 @@ const EMBEDDED_BUNDLE = null;
       const batch = {
         id: data.batchId || `gem-${Date.now().toString(36)}`,
         generatedAt: data.generatedAt || data.pack.generatedAt || new Date().toISOString(),
-        model: data.model || data.pack.model || "gemini-2.5-flash",
+        model: data.model || data.pack.model || "gemini-2.5-flash-lite",
         targetLabel: targetLabelMap[opts.source || geminiAssistState.source] || "弱点自動抽出",
         summary: data.pack.summary || "",
         items: data.pack.items
@@ -8513,7 +8513,7 @@ const EMBEDDED_BUNDLE = null;
             hooksObj[it.wid] = { ...it.hook, src: "gemini" };
           }
           if (it.mini_quiz && Array.isArray(it.mini_quiz.choices) && it.mini_quiz.choices.length === 4) {
-            clozeArr.push({ ...it.mini_quiz, wid: it.wid });
+            clozeArr.push({ ...it.mini_quiz, wid: it.wid, hints: sanitizeQuestionHints(it.mini_quiz.hints) });
           }
         }
         if (Object.keys(hooksObj).length || clozeArr.length) {
