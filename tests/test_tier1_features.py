@@ -3361,3 +3361,121 @@ def test_T1_56_per_question_hints_and_single_primary_abstract_pat(env: TestEnv) 
         s.assert_no_errors()
 
 
+def test_T1_57_learning_anomaly_monitor_hints_latency_accuracy(env: TestEnv) -> None:
+    """Record hints & response times across modes, relax pat2ja threshold, and detect hint stagnation, latency shifts, accuracy drops, and confusable words."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # 1. Study card: open 2 hints, reveal, grade 'tri' -> verify attemptLog, wordMonitor, latLog record hints=2 and positive ms
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").wait_for(state="visible")
+        s.page.locator("#studyHintsHost button[data-hstep='1']").click()
+        s.page.locator("#studyHintsHost button[data-hstep='2']").click()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeTri").click()
+
+        st1 = read_local_state(s.page)
+        assert len(st1.get("attemptLog") or []) >= 1, "Expected attemptLog entry after Study grade"
+        last_att = st1["attemptLog"][-1]
+        assert last_att["hints"] == 2, f"Expected hints=2 in attemptLog, got {last_att}"
+        assert isinstance(last_att["ms"], (int, float)) and last_att["ms"] >= 0, f"Expected measured ms, got {last_att}"
+        wid1 = last_att["wid"]
+        assert len((st1.get("wordMonitor") or {}).get(wid1) or []) == 1
+        assert (st1.get("latLog") or {}).get(wid1, [{}])[-1].get("hints") == 2
+
+        # 2. Pattern Quiz (型 → 日本語): verify relaxed 4.5s threshold label and pat2ja telemetry
+        if s.page.locator("#pauseBtn").is_visible():
+            s.page.locator("#pauseBtn").click()
+        elif s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
+        s.page.locator("#modeBar .mode-pill[data-mode='pquiz']").click()
+        s.page.locator("#pqStartBtn").wait_for(state="visible")
+        s.page.locator("#pqStartBtn").click()
+        s.page.locator("#pqRevealBtn").wait_for(state="visible")
+        s.page.locator("#pqRevealBtn").click()
+        ok_btn_txt = s.page.locator("#pqGOk").inner_text()
+        assert "4.5" in ok_btn_txt, f"Expected relaxed 4.5s pat2ja threshold on #pqGOk, got {ok_btn_txt!r}"
+        s.page.locator("#pqGOk").click()
+
+        st2 = read_local_state(s.page)
+        pat_att = st2["attemptLog"][-1]
+        assert pat_att["fmt"] == "pat2ja", f"Expected pat2ja format in attemptLog, got {pat_att}"
+        assert pat_att["src"] == "pquiz"
+
+        # 3. Seed realistic multi-attempt anomalies:
+        #    - wid_hint: hints 2 -> 2 (hint_stagnation)
+        #    - wid_time: ms 1200 -> 5800 (word_time_shift)
+        #    - wid_acc: ok, ok, x, x (word_acc_drop)
+        #    - global accuracy drop: 8 ok followed by 6 x in attemptLog
+        #    - wid_conf: confusion tag
+        s.page.evaluate(
+            """() => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                const wids = Object.keys(st.cards);
+                const wHint = wids[0];
+                const wTime = wids[1] || wids[0];
+                const wAcc = wids[2] || wids[0];
+                const wConf = wids[3] || wids[0];
+                const now = Date.now();
+                st.wordMonitor = st.wordMonitor || {};
+                st.wordMonitor[wHint] = [
+                    { fmt: 'en2ja', src: 'study', ms: 2400, hints: 2, ok: true, grade: 'tri', confused: false, ts: now - 60000 },
+                    { fmt: 'en2ja', src: 'study', ms: 2600, hints: 2, ok: true, grade: 'tri', confused: false, ts: now - 30000 }
+                ];
+                st.wordMonitor[wTime] = [
+                    { fmt: 'en2ja', src: 'study', ms: 1200, hints: 0, ok: true, grade: 'ok', confused: false, ts: now - 60000 },
+                    { fmt: 'en2ja', src: 'study', ms: 5800, hints: 0, ok: true, grade: 'tri', confused: false, ts: now - 20000 }
+                ];
+                st.wordMonitor[wAcc] = [
+                    { fmt: 'en2ja', src: 'study', ms: 1400, hints: 0, ok: true, grade: 'ok', confused: false, ts: now - 90000 },
+                    { fmt: 'en2ja', src: 'study', ms: 1500, hints: 0, ok: true, grade: 'ok', confused: false, ts: now - 70000 },
+                    { fmt: 'en2ja', src: 'study', ms: 2200, hints: 1, ok: false, grade: 'x', confused: false, ts: now - 40000 },
+                    { fmt: 'en2ja', src: 'study', ms: 2500, hints: 1, ok: false, grade: 'x', confused: false, ts: now - 10000 }
+                ];
+                st.errTags = st.errTags || {};
+                st.errTags[wConf] = ['confusion'];
+                const log = [];
+                for (let i = 0; i < 10; i++) {
+                    log.push({ wid: wids[i % wids.length], fmt: 'en2ja', src: 'study', ms: 1500, hints: 0, ok: true, grade: 'ok', confused: false, ts: now - (20 - i) * 10000 });
+                }
+                for (let i = 0; i < 10; i++) {
+                    log.push({ wid: wids[i % wids.length], fmt: 'pat2ja', src: 'pquiz', ms: 4200, hints: i < 4 ? 1 : 0, ok: i < 4, grade: i < 4 ? 'ok' : 'x', confused: false, ts: now - (10 - i) * 5000 });
+                }
+                st.attemptLog = log;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        # Study tab live alert strip must be visible and mention alerts
+        strip = s.page.locator("[data-testid='monitor-alert-strip']")
+        strip.wait_for(state="visible")
+        strip_txt = strip.inner_text()
+        assert "ヒント横ばい" in strip_txt and "正答率急落" in strip_txt and "混同注意" in strip_txt, (
+            f"Expected monitor alert strip summary, got: {strip_txt!r}"
+        )
+
+        # Open Schedule tab -> verify full Learning Monitor dashboard
+        s.page.locator("#stripOpenMonitorBtn").click()
+        card = s.page.locator("[data-testid='learning-monitor-card']")
+        card.wait_for(state="visible")
+        assert s.page.locator("[data-alert-type='hint_stagnation']").count() >= 1
+        assert s.page.locator("[data-alert-type='word_time_shift']").count() >= 1
+        assert s.page.locator("[data-alert-type='word_acc_drop']").count() >= 1
+        assert s.page.locator("[data-alert-type='global_acc_drop']").count() >= 1
+        assert s.page.locator("[data-testid='monitor-fmt-grid'] [data-fmt='pat2ja']").count() == 1
+
+        # Click detail modal on a flagged word -> verify per-word monitor history renders
+        s.page.locator("[data-testid='monitor-alert-list'] .monitor-inspect-btn").first.click()
+        s.page.locator("[data-testid='modal-word-monitor']").wait_for(state="visible")
+        s.page.locator("#mClose").click()
+
+        # Click 混同語を特訓 -> switches to Study tab and enables showConfusableChk
+        s.page.locator("[data-testid='monitor-drill-confused-btn']").click()
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        assert s.page.locator("#showConfusableChk").is_checked()
+        s.assert_no_errors()
+
+
+

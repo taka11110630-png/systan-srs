@@ -732,6 +732,45 @@
   .sleep-period-card.active-period {
     border-color: var(--accent); background: var(--accent-soft);
   }
+  .monitor-strip {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 10px 14px; border-radius: 12px; font-size: 12.5px;
+    border: 1.5px solid var(--border); background: var(--surface);
+    word-break: break-word;
+  }
+  .monitor-strip.state-ok { border-color: var(--ok-fg); background: var(--ok-bg); }
+  .monitor-strip.state-warn { border-color: var(--tri-fg); background: var(--tri-bg); }
+  .monitor-strip.state-danger { border-color: var(--x-fg); background: var(--x-bg); }
+  .monitor-kpi-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%;
+  }
+  @media (max-width: 640px) { .monitor-kpi-grid { grid-template-columns: 1fr; } }
+  .monitor-kpi-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
+    word-break: break-word; min-width: 0;
+  }
+  .monitor-fmt-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; width: 100%;
+  }
+  .monitor-fmt-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; font-size: 12px;
+    word-break: break-word; min-width: 0;
+  }
+  .monitor-alert-item {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 9px 12px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-left: 4px solid var(--accent); font-size: 12.5px; word-break: break-word;
+  }
+  .monitor-alert-item.sev-high { border-left-color: var(--x-fg); background: var(--x-bg); }
+  .monitor-alert-item.sev-warn { border-left-color: var(--tri-fg); background: var(--tri-bg); }
+  .monitor-hist-row {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 6px; padding: 5px 8px; border-radius: 8px; background: var(--surface-2);
+    font-size: 12px;
+  }
 </style>
 </head>
 <body>
@@ -870,6 +909,8 @@
         <span id="fsrsExamCountdown" class="muted"></span>
       </div>
     </div>
+
+    <div id="monitorAlertStrip" data-testid="monitor-alert-strip" class="monitor-strip" style="display:none;"></div>
 
     <div class="row space-between">
       <div class="mode-bar" id="modeBar">
@@ -1086,6 +1127,32 @@
       <div class="row" style="gap:8px; flex-wrap:wrap;">
         <button type="button" id="morningRetestYestBtn" data-testid="morning-retest-btn" class="primary" style="font-size:12.5px;" disabled>🌅 前日導入語を翌朝再テスト (0語)</button>
         <button type="button" id="nightNewBatchBtn" data-testid="night-new-batch-btn" style="font-size:12.5px;">🌙 夜の新規 +10語を準備</button>
+      </div>
+    </div>
+
+    <div class="card stack" id="learningMonitorCard" data-testid="learning-monitor-card">
+      <div class="row space-between" style="gap:8px; flex-wrap:wrap;">
+        <div>
+          <h2 style="margin:0; font-size:16px;">📡 学習変化・異常モニター（ヒント回数・回答時間・正答率・混同）</h2>
+          <div class="muted" style="font-size:12px;">同じ単語でのヒント回数停滞・回答時間の急変・正答率急落・似た単語の混同を自動監視（型→日本語は専用基準 4.5s）</div>
+        </div>
+        <span id="monitorOverallBadge" data-testid="monitor-overall-badge" class="badge">データ収集中</span>
+      </div>
+      <div class="monitor-kpi-grid" id="monitorKpiGrid" data-testid="monitor-kpi-grid"></div>
+      <div style="border-top:1px solid var(--border); padding-top:10px;">
+        <div style="font-size:13px; font-weight:700; margin-bottom:8px;">⏱ 形式別の回答時間・ヒント回数・正答率</div>
+        <div class="monitor-fmt-grid" id="monitorFmtGrid" data-testid="monitor-fmt-grid"></div>
+      </div>
+      <div style="border-top:1px solid var(--border); padding-top:10px;">
+        <div class="row space-between" style="margin-bottom:8px; gap:8px; flex-wrap:wrap;">
+          <div style="font-size:13px; font-weight:700;">🚨 検出された変化・要注意アラート</div>
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            <button type="button" id="monitorDrillAlertBtn" data-testid="monitor-drill-alert-btn" class="primary" style="font-size:12px; padding:5px 11px;" disabled>⚠️ 要監視語を特訓 (0語)</button>
+            <button type="button" id="monitorDrillHintBtn" data-testid="monitor-drill-hint-btn" class="ghost" style="font-size:12px; padding:5px 10px;" disabled>💡 ヒント依存語を特訓 (0語)</button>
+            <button type="button" id="monitorDrillConfusedBtn" data-testid="monitor-drill-confused-btn" class="ghost" style="font-size:12px; padding:5px 10px;" disabled>🔀 混同語を特訓 (0語)</button>
+          </div>
+        </div>
+        <div id="monitorAlertList" data-testid="monitor-alert-list" class="stack" style="gap:6px;"></div>
       </div>
     </div>
 
@@ -1500,9 +1567,11 @@ const EMBEDDED_BUNDLE = null;
   let state = null;
 
   const DEFAULT_LAT_THRESHOLDS = {
-    en2ja: { fast: 2000, pass: 3500 },
-    ja2en: { fast: 3500, pass: 5500 },
-    mcq:   { fast: 5000, pass: 8000 }
+    en2ja:  { fast: 2000, pass: 3500 },
+    ja2en:  { fast: 3500, pass: 5500 },
+    mcq:    { fast: 5000, pass: 8000 },
+    pat2ja: { fast: 4500, pass: 7500 },
+    ja2pat: { fast: 5500, pass: 9000 }
   };
 
   const KIOKU_ERR_TAGS = [
@@ -1559,6 +1628,7 @@ const EMBEDDED_BUNDLE = null;
       oneHourTargetTs: 0, showConfusable: false, adaptiveApplied: true, loopMcqRetry: true, vocalPrompt: true,
       autoHint: { enabled: false, intervalSec: 5 },
       userHooks: {}, latLog: {}, errTags: {},
+      attemptLog: [], wordMonitor: {},
       latThresholds: JSON.parse(JSON.stringify(DEFAULT_LAT_THRESHOLDS))
     };
   }
@@ -1676,12 +1746,15 @@ const EMBEDDED_BUNDLE = null;
     const sleepSt = getSleepConsolidationStats();
     const fmtPeriod = (lbl, p) => `${lbl} ${p.done}問(即答${p.accRate !== null ? p.accRate + "%" : "--%"}/新規${p.newCount}語)`;
     const sleepLine = `- 🌙 7日間時間帯別実績: ${fmtPeriod("朝", sleepSt.periods.morning)} / ${fmtPeriod("昼", sleepSt.periods.daytime)} / ${fmtPeriod("夜", sleepSt.periods.night)}`;
+    const mon = analyzeLearningAnomalies();
+    const monLine = `- 📡 学習変化モニター: アラート ${mon.alerts.length}件（ヒント依存 ${mon.hintDependentWids.length}語 / 混同注意 ${mon.confusedWids.length}語 / ヒントなし正答率 ${mon.hintFreeAcc !== null ? mon.hintFreeAcc + "%" : "--%"}）`;
     const tagLine = `- ⚠️ 記憶博士6分類ミス集計: ①知識不足 ${tagCounts.knowledge_gap} / ②理解ズレ ${tagCounts.misunderstanding} / ③読違 ${tagCounts.misreading} / ④ケアレス ${tagCounts.careless} / ⑤混同 ${tagCounts.confusion} / ⑥順番ミス ${tagCounts.order_error} ｜ 旧・自動タグ: 型ズレ ${tagCounts.prep_pattern} / 混同 ${tagCounts.confusable} / 遅延 ${tagCounts.slow} / 未定着 ${tagCounts.unlearned}`;
     return [
       `## [${todayStr(0)}] study | システム英単語 SRS 進捗サマリー`,
       `- 本日の復習: **${today.done}語**（レ ${today.ok} / 🔺 ${today.tri} / ❌ ${today.x}）｜ 本日の新規: **${getTodayNewCount()} / 50語** ｜ 定着済み(7日以上): **${mastered}語**`,
       tagLine,
       slowLine,
+      monLine,
       sleepLine,
       ``,
       `### 最優先弱点 TOP 10`,
@@ -1841,12 +1914,14 @@ const EMBEDDED_BUNDLE = null;
     if (!s.userHooks || typeof s.userHooks !== "object" || Array.isArray(s.userHooks)) s.userHooks = {};
     if (!s.latLog || typeof s.latLog !== "object" || Array.isArray(s.latLog)) s.latLog = {};
     if (!s.errTags || typeof s.errTags !== "object" || Array.isArray(s.errTags)) s.errTags = {};
+    if (!Array.isArray(s.attemptLog)) s.attemptLog = [];
+    if (!s.wordMonitor || typeof s.wordMonitor !== "object" || Array.isArray(s.wordMonitor)) s.wordMonitor = {};
     s.autoHint = { enabled: false, intervalSec: 0 };
     const defTh = DEFAULT_LAT_THRESHOLDS;
     if (!s.latThresholds || typeof s.latThresholds !== "object") {
       s.latThresholds = JSON.parse(JSON.stringify(defTh));
     } else {
-      for (const fmt of ["en2ja", "ja2en", "mcq"]) {
+      for (const fmt of ["en2ja", "ja2en", "mcq", "pat2ja", "ja2pat"]) {
         if (!s.latThresholds[fmt] || typeof s.latThresholds[fmt] !== "object") {
           s.latThresholds[fmt] = { ...defTh[fmt] };
         } else {
@@ -2038,17 +2113,492 @@ const EMBEDDED_BUNDLE = null;
     if (!state || !wid || ms === null || ms === undefined) return;
     if (!state.latLog) state.latLog = {};
     if (!Array.isArray(state.latLog[wid])) state.latLog[wid] = [];
-    state.latLog[wid].push({
+    const entry = {
       fmt,
       ms: clampLatencyMs(ms),
       ok: !!ok,
       ts: Date.now(),
       ...(meta && meta.hyperError ? { hyperError: true } : {})
-    });
-    if (state.latLog[wid].length > 15) {
-      state.latLog[wid].splice(0, state.latLog[wid].length - 15);
+    };
+    if (meta && typeof meta.hints === "number") entry.hints = Math.max(0, Math.round(meta.hints));
+    if (meta && meta.grade) entry.grade = String(meta.grade);
+    if (meta && meta.src) entry.src = String(meta.src);
+    state.latLog[wid].push(entry);
+    if (state.latLog[wid].length > 20) {
+      state.latLog[wid].splice(0, state.latLog[wid].length - 20);
     }
   }
+
+  // --- Learning Telemetry & Anomaly Monitor (ヒント回数・回答時間・正答率・混同の監視) ---
+  const MONITOR_FMT_LABELS = {
+    en2ja: "英 → 日",
+    ja2en: "日 → 英",
+    mcq: "4択穴埋め",
+    pat2ja: "📐 型 → 日本語",
+    ja2pat: "🇯🇵 日本語 → 型",
+    pat_cloze: "📐 型穴埋め",
+    cloze: "例文穴埋め"
+  };
+  function getFmtFastMs(fmt) {
+    if (fmt === "pat_cloze") return 8000;
+    if (fmt === "cloze") return 6000;
+    return getLatThresholds(fmt).fast;
+  }
+  function calcMedian(arr) {
+    if (!arr.length) return 0;
+    const s = [...arr].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+  function recordAttemptTelemetry({ wid, fmt, src, ms, timed, hints, ok, grade, confused }) {
+    if (!state || !wid) return null;
+    if (!Array.isArray(state.attemptLog)) state.attemptLog = [];
+    if (!state.wordMonitor || typeof state.wordMonitor !== "object") state.wordMonitor = {};
+    if (!Array.isArray(state.wordMonitor[wid])) state.wordMonitor[wid] = [];
+    const ts = Date.now();
+    const normMs = (timed && typeof ms === "number" && Number.isFinite(ms)) ? clampLatencyMs(ms) : null;
+    const normHints = Math.max(0, Math.round(Number(hints) || 0));
+    const hasConfTag = getErrTags(wid).some(t => t === "confusion" || t === "confusable");
+    const entry = {
+      wid,
+      fmt: fmt || "en2ja",
+      src: src || "study",
+      ms: normMs,
+      hints: normHints,
+      ok: !!ok,
+      grade: grade || (ok ? "ok" : "x"),
+      confused: Boolean(confused || hasConfTag),
+      ts
+    };
+    state.attemptLog.push(entry);
+    if (state.attemptLog.length > 250) {
+      state.attemptLog.splice(0, state.attemptLog.length - 250);
+    }
+    state.wordMonitor[wid].push({
+      fmt: entry.fmt,
+      src: entry.src,
+      ms: entry.ms,
+      hints: entry.hints,
+      ok: entry.ok,
+      grade: entry.grade,
+      confused: entry.confused,
+      ts: entry.ts
+    });
+    if (state.wordMonitor[wid].length > 20) {
+      state.wordMonitor[wid].splice(0, state.wordMonitor[wid].length - 20);
+    }
+    const analysis = analyzeWordMonitor(wid);
+    return analysis.alerts.length ? analysis.alerts[0] : null;
+  }
+  function popLastAttemptTelemetry(wid, tsHint = 0) {
+    if (!state || !wid) return;
+    if (Array.isArray(state.attemptLog) && state.attemptLog.length) {
+      for (let i = state.attemptLog.length - 1; i >= 0; i--) {
+        if (state.attemptLog[i].wid === wid && (!tsHint || Math.abs(state.attemptLog[i].ts - tsHint) < 5000)) {
+          state.attemptLog.splice(i, 1);
+          break;
+        }
+      }
+    }
+    if (state.wordMonitor && Array.isArray(state.wordMonitor[wid]) && state.wordMonitor[wid].length) {
+      state.wordMonitor[wid].pop();
+      if (!state.wordMonitor[wid].length) delete state.wordMonitor[wid];
+    }
+    if (state.latLog && Array.isArray(state.latLog[wid]) && state.latLog[wid].length && tsHint) {
+      const last = state.latLog[wid][state.latLog[wid].length - 1];
+      if (Math.abs((last.ts || 0) - tsHint) < 5000) state.latLog[wid].pop();
+    }
+  }
+  function analyzeWordMonitor(wid) {
+    const logs = (state && state.wordMonitor && Array.isArray(state.wordMonitor[wid])) ? state.wordMonitor[wid] : [];
+    const alerts = [];
+    if (!logs.length) {
+      return { alerts, count: 0, avgHints: 0, avgMs: null, acc: null, hintDependent: false, confusedCount: 0, recentHints: [] };
+    }
+    const okCount = logs.filter(l => l.ok).length;
+    const acc = Math.round((okCount / logs.length) * 100);
+    const avgHints = +(logs.reduce((s, l) => s + (Number(l.hints) || 0), 0) / logs.length).toFixed(2);
+    const timedLogs = logs.filter(l => typeof l.ms === "number" && Number.isFinite(l.ms));
+    const avgMs = timedLogs.length ? Math.round(timedLogs.reduce((s, l) => s + l.ms, 0) / timedLogs.length) : null;
+    const confusedCount = logs.filter(l => l.confused).length;
+    const recentHints = logs.slice(-4).map(l => Number(l.hints) || 0);
+    const hasHintFreeOk = logs.some(l => l.ok && (Number(l.hints) || 0) === 0);
+    const usedHintEver = logs.some(l => (Number(l.hints) || 0) >= 1);
+    let hintDependent = usedHintEver && !hasHintFreeOk;
+
+    // 1. 同じ単語でヒントを見た回数が減らない / 増加している
+    if (logs.length >= 2) {
+      const latest = logs[logs.length - 1];
+      const prev = logs[logs.length - 2];
+      const lH = Number(latest.hints) || 0;
+      const pH = Number(prev.hints) || 0;
+      let streakHint = 0;
+      for (let i = logs.length - 1; i >= 0; i--) {
+        if ((Number(logs[i].hints) || 0) >= 1) streakHint++;
+        else break;
+      }
+      if (streakHint >= 2 && lH >= pH) {
+        hintDependent = true;
+        const seqStr = logs.slice(-Math.min(4, streakHint)).map(l => Number(l.hints) || 0).join("→");
+        const isHigh = streakHint >= 3 || lH > pH;
+        alerts.push({
+          type: "hint_stagnation",
+          wid,
+          severity: isHigh ? "high" : "warn",
+          badge: `💡 ヒント ${seqStr}回`,
+          message: lH > pH
+            ? `ヒント回数が増加 (${seqStr}回) — 自力想起のフック再確認が必要`
+            : `ヒント回数が減っていません (${seqStr}回連続) — 語源・型フックを強化`
+        });
+      }
+    }
+
+    // 2. 同じ単語で回答時間が急に変化（同じ形式同士を優先比較し、型→日本語などの差で誤検知しない）
+    if (timedLogs.length >= 2) {
+      const latest = timedLogs[timedLogs.length - 1];
+      const sameFmtPrev = timedLogs.slice(0, -1).filter(l => l.fmt === latest.fmt);
+      let ratio = 1;
+      let baseMs = 0;
+      let diffMs = 0;
+      let comparedSameFmt = false;
+      if (sameFmtPrev.length >= 1) {
+        comparedSameFmt = true;
+        baseMs = calcMedian(sameFmtPrev.slice(-5).map(l => l.ms));
+        ratio = latest.ms / Math.max(400, baseMs);
+        diffMs = latest.ms - baseMs;
+      } else {
+        const prevNorm = timedLogs.slice(0, -1).slice(-5).map(l => l.ms / Math.max(1000, getFmtFastMs(l.fmt)));
+        const baseNorm = calcMedian(prevNorm);
+        const curNorm = latest.ms / Math.max(1000, getFmtFastMs(latest.fmt));
+        ratio = curNorm / Math.max(0.25, baseNorm);
+        baseMs = Math.round(baseNorm * getFmtFastMs(latest.fmt));
+        diffMs = latest.ms - baseMs;
+      }
+      if (ratio >= 1.8 && diffMs >= 1500) {
+        const fmtLbl = MONITOR_FMT_LABELS[latest.fmt] || latest.fmt;
+        alerts.push({
+          type: "word_time_shift",
+          wid,
+          severity: ratio >= 2.4 ? "high" : "warn",
+          badge: `⏱ ${(baseMs/1000).toFixed(1)}s→${(latest.ms/1000).toFixed(1)}s`,
+          message: `回答時間が急増（${comparedSameFmt ? fmtLbl : "基準比"}: ${(baseMs/1000).toFixed(1)}s → ${(latest.ms/1000).toFixed(1)}s）`
+        });
+      } else if (ratio <= 0.55 && !latest.ok && baseMs >= 1500) {
+        alerts.push({
+          type: "word_time_shift",
+          wid,
+          severity: "warn",
+          badge: `⚡ ${(baseMs/1000).toFixed(1)}s→${(latest.ms/1000).toFixed(1)}s ❌`,
+          message: `回答時間が急短縮して誤答（${(baseMs/1000).toFixed(1)}s → ${(latest.ms/1000).toFixed(1)}s）— 類似語との早とちり注意`
+        });
+      }
+    }
+
+    // 3. 同じ単語で正答率が急落
+    if (logs.length >= 3) {
+      const recentSlice = logs.slice(-2);
+      const earlierSlice = logs.slice(0, -2);
+      const earlierOk = earlierSlice.filter(l => l.ok).length;
+      const earlierAcc = Math.round((earlierOk / earlierSlice.length) * 100);
+      const recentAcc = Math.round((recentSlice.filter(l => l.ok).length / recentSlice.length) * 100);
+      if (earlierOk >= 1 && earlierAcc >= 67 && !logs[logs.length - 1].ok && (earlierAcc - recentAcc) >= 35) {
+        alerts.push({
+          type: "word_acc_drop",
+          wid,
+          severity: recentAcc === 0 ? "high" : "warn",
+          badge: `📉 正答率 ${earlierAcc}%→${recentAcc}%`,
+          message: `定着していた語の正答率が急落（${earlierAcc}% → ${recentAcc}%）— 干渉・忘却のサイン`
+        });
+      }
+    }
+
+    return { alerts, count: logs.length, avgHints, avgMs, acc, hintDependent, confusedCount, recentHints };
+  }
+  function analyzeLearningAnomalies() {
+    const allLogs = (state && Array.isArray(state.attemptLog)) ? state.attemptLog : [];
+    const totalAttempts = allLogs.length;
+    const recentWindow = allLogs.slice(-10);
+    const prevWindow = allLogs.length > 10 ? allLogs.slice(-25, -10) : [];
+    const recentAcc = recentWindow.length ? Math.round((recentWindow.filter(l => l.ok).length / recentWindow.length) * 100) : null;
+    const prevAcc = prevWindow.length ? Math.round((prevWindow.filter(l => l.ok).length / prevWindow.length) * 100) : null;
+    const accDeltaPt = (recentAcc !== null && prevAcc !== null) ? (recentAcc - prevAcc) : null;
+
+    const hintFreeLogs = allLogs.filter(l => (Number(l.hints) || 0) === 0);
+    const hintFreeAcc = hintFreeLogs.length ? Math.round((hintFreeLogs.filter(l => l.ok).length / hintFreeLogs.length) * 100) : null;
+    const hintUsedCount = allLogs.filter(l => (Number(l.hints) || 0) >= 1).length;
+    const hintRate = totalAttempts ? Math.round((hintUsedCount / totalAttempts) * 100) : 0;
+    const avgHints = totalAttempts ? +(allLogs.reduce((s, l) => s + (Number(l.hints) || 0), 0) / totalAttempts).toFixed(2) : 0;
+
+    // Format-normalized latency comparison (so pat2ja doesn't cause false positives vs en2ja)
+    const recentTimed = recentWindow.filter(l => typeof l.ms === "number" && Number.isFinite(l.ms));
+    const prevTimed = prevWindow.filter(l => typeof l.ms === "number" && Number.isFinite(l.ms));
+    const avgNorm = arr => arr.length
+      ? arr.reduce((s, l) => s + (l.ms / Math.max(1000, getFmtFastMs(l.fmt))), 0) / arr.length
+      : null;
+    const recentNorm = avgNorm(recentTimed);
+    const prevNorm = avgNorm(prevTimed);
+    const speedRatio = (recentNorm !== null && prevNorm !== null && prevNorm > 0) ? +(recentNorm / prevNorm).toFixed(2) : null;
+
+    // Per-format breakdown
+    const formatStats = {};
+    for (const l of allLogs) {
+      const f = l.fmt || "en2ja";
+      if (!formatStats[f]) formatStats[f] = { fmt: f, label: MONITOR_FMT_LABELS[f] || f, count: 0, okCount: 0, msSum: 0, timedCount: 0, hintsSum: 0, fastMs: getFmtFastMs(f) };
+      const st = formatStats[f];
+      st.count++;
+      if (l.ok) st.okCount++;
+      st.hintsSum += Number(l.hints) || 0;
+      if (typeof l.ms === "number" && Number.isFinite(l.ms)) { st.msSum += l.ms; st.timedCount++; }
+    }
+    for (const st of Object.values(formatStats)) {
+      st.acc = st.count ? Math.round((st.okCount / st.count) * 100) : 0;
+      st.avgMs = st.timedCount ? Math.round(st.msSum / st.timedCount) : null;
+      st.avgHints = st.count ? +(st.hintsSum / st.count).toFixed(2) : 0;
+    }
+
+    const alerts = [];
+    // Global accuracy drop
+    if (prevWindow.length >= 5 && recentWindow.length >= 5 && accDeltaPt !== null && accDeltaPt <= -20) {
+      alerts.push({
+        type: "global_acc_drop",
+        wid: null,
+        severity: accDeltaPt <= -30 ? "high" : "warn",
+        badge: `📉 全体正答率 ${prevAcc}%→${recentAcc}% (${accDeltaPt}pt)`,
+        message: `直近${recentWindow.length}問の正答率が急落しています（前回比 ${accDeltaPt}pt）。難易度・混同・疲労を確認してください。`
+      });
+    }
+    // Global normalized speed shift
+    if (prevTimed.length >= 5 && recentTimed.length >= 5 && speedRatio !== null) {
+      if (speedRatio >= 1.45) {
+        const pct = Math.round((speedRatio - 1) * 100);
+        alerts.push({
+          type: "global_speed_shift",
+          wid: null,
+          severity: speedRatio >= 1.8 ? "high" : "warn",
+          badge: `⏱ 回答時間 +${pct}%`,
+          message: `形式基準比で回答時間が急増しています（+${pct}%）。集中力低下や新出・型変換の負荷増のサインです。`
+        });
+      } else if (speedRatio <= 0.60 && accDeltaPt !== null && accDeltaPt <= -10) {
+        const pct = Math.round((1 - speedRatio) * 100);
+        alerts.push({
+          type: "global_speed_shift",
+          wid: null,
+          severity: "warn",
+          badge: `⚡ 回答時間 -${pct}% & 正答率低下`,
+          message: `回答が急激に早まり正答率が落ちています（早とちり・焦り注意）。`
+        });
+      }
+    }
+
+    // Per-word analysis
+    const alertWidSet = new Set();
+    const hintDependentWidSet = new Set();
+    const confusedWidSet = new Set();
+
+    const wmKeys = Object.keys((state && state.wordMonitor) || {});
+    for (const wid of wmKeys) {
+      if (!wordsMap.has(wid)) continue;
+      const wm = analyzeWordMonitor(wid);
+      if (wm.hintDependent) hintDependentWidSet.add(wid);
+      if (wm.confusedCount > 0) confusedWidSet.add(wid);
+      for (const a of wm.alerts) {
+        alerts.push(a);
+        alertWidSet.add(wid);
+      }
+    }
+    // Also include words tagged with confusion / confusable in errTags
+    for (const [wid, tags] of Object.entries((state && state.errTags) || {})) {
+      if (!Array.isArray(tags) || !wordsMap.has(wid)) continue;
+      if (tags.includes("confusion") || tags.includes("confusable")) {
+        confusedWidSet.add(wid);
+      }
+    }
+
+    const sevOrder = { high: 0, warn: 1, info: 2 };
+    alerts.sort((a, b) => (sevOrder[a.severity] ?? 2) - (sevOrder[b.severity] ?? 2));
+
+    return {
+      totalAttempts,
+      recentAcc,
+      prevAcc,
+      accDeltaPt,
+      hintFreeAcc,
+      hintRate,
+      avgHints,
+      speedRatio,
+      formatStats,
+      alerts,
+      alertWids: [...alertWidSet],
+      hintDependentWids: [...hintDependentWidSet],
+      confusedWids: [...confusedWidSet]
+    };
+  }
+  function renderMonitorAlertStrip() {
+    const strip = document.getElementById("monitorAlertStrip");
+    if (!strip) return;
+    const m = analyzeLearningAnomalies();
+    if (m.totalAttempts === 0 && m.confusedWids.length === 0) {
+      strip.style.display = "none";
+      return;
+    }
+    strip.style.display = "flex";
+    const highCnt = m.alerts.filter(a => a.severity === "high").length;
+    const hintStagCnt = m.alerts.filter(a => a.type === "hint_stagnation").length;
+    const timeCnt = m.alerts.filter(a => a.type === "word_time_shift" || a.type === "global_speed_shift").length;
+    const accCnt = m.alerts.filter(a => a.type === "word_acc_drop" || a.type === "global_acc_drop").length;
+    strip.classList.remove("state-ok", "state-warn", "state-danger");
+    if (highCnt > 0) strip.classList.add("state-danger");
+    else if (m.alerts.length > 0 || m.confusedWids.length > 0) strip.classList.add("state-warn");
+    else strip.classList.add("state-ok");
+
+    const parts = [];
+    if (hintStagCnt) parts.push(`💡ヒント横ばい ${hintStagCnt}語`);
+    if (timeCnt) parts.push(`⏱時間急変 ${timeCnt}件`);
+    if (accCnt) parts.push(`📉正答率急落 ${accCnt}件`);
+    if (m.confusedWids.length) parts.push(`🔀混同注意 ${m.confusedWids.length}語`);
+    const summaryText = parts.length
+      ? `🚨 学習変化アラート：${parts.join(" ／ ")}`
+      : `📡 学習変化モニター正常（記録 ${m.totalAttempts}問 ｜ ヒントなし正答率 ${m.hintFreeAcc !== null ? m.hintFreeAcc + "%" : "--%"}）`;
+
+    strip.innerHTML = `
+      <div style="font-weight:700;">${esc(summaryText)}</div>
+      <div class="row" style="gap:6px;">
+        ${m.alertWids.length ? `<button type="button" id="stripDrillAlertBtn" class="primary" style="font-size:11.5px; padding:4px 10px; min-height:28px;">⚠️ 要監視(${m.alertWids.length}語)を特訓</button>` : ""}
+        <button type="button" id="stripOpenMonitorBtn" class="ghost" style="font-size:11.5px; padding:4px 10px; min-height:28px;">詳細モニターを見る →</button>
+      </div>`;
+    document.getElementById("stripDrillAlertBtn")?.addEventListener("click", () => {
+      const words = m.alertWids.map(id => wordsMap.get(id)).filter(Boolean);
+      if (!words.length) return;
+      buildQueue("custom", words, `⚠️ 監視アラート特訓 (${words.length}語)`);
+    });
+    document.getElementById("stripOpenMonitorBtn")?.addEventListener("click", () => {
+      switchTab("schedule");
+      setTimeout(() => document.getElementById("learningMonitorCard")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    });
+  }
+  function renderLearningMonitor() {
+    const badgeEl = document.getElementById("monitorOverallBadge");
+    const kpiEl = document.getElementById("monitorKpiGrid");
+    const fmtEl = document.getElementById("monitorFmtGrid");
+    const listEl = document.getElementById("monitorAlertList");
+    const btnAlert = document.getElementById("monitorDrillAlertBtn");
+    const btnHint = document.getElementById("monitorDrillHintBtn");
+    const btnConf = document.getElementById("monitorDrillConfusedBtn");
+    if (!kpiEl || !fmtEl || !listEl) return;
+
+    const m = analyzeLearningAnomalies();
+    const highCnt = m.alerts.filter(a => a.severity === "high").length;
+    if (badgeEl) {
+      badgeEl.className = "badge " + (m.totalAttempts === 0 ? "" : highCnt > 0 ? "x" : m.alerts.length > 0 ? "tri" : "ok");
+      badgeEl.textContent = m.totalAttempts === 0
+        ? "データ収集中"
+        : highCnt > 0 ? `🚨 要注意 ${m.alerts.length}件` : m.alerts.length > 0 ? `⚠️ 変化検知 ${m.alerts.length}件` : `✅ 安定推移 (${m.totalAttempts}問)`;
+    }
+
+    const accDeltaTxt = m.accDeltaPt !== null ? `${m.accDeltaPt >= 0 ? "+" : ""}${m.accDeltaPt}pt` : "比較前";
+    const speedTxt = m.speedRatio !== null
+      ? (m.speedRatio >= 1 ? `+${Math.round((m.speedRatio - 1) * 100)}%` : `-${Math.round((1 - m.speedRatio) * 100)}%`)
+      : "比較前";
+    kpiEl.innerHTML = `
+      <div class="monitor-kpi-card">
+        <div class="muted" style="font-size:11.5px; font-weight:700;">📈 直近10問の正答率</div>
+        <div style="font-size:20px; font-weight:800; font-variant-numeric:tabular-nums;">
+          ${m.recentAcc !== null ? m.recentAcc + "%" : "--%"}
+          <span style="font-size:12px; font-weight:700; color:${m.accDeltaPt !== null && m.accDeltaPt <= -20 ? "var(--x-fg)" : "var(--ink-muted)"};">(${esc(accDeltaTxt)})</span>
+        </div>
+        <div class="muted" style="font-size:11.5px;">前回比: ${m.prevAcc !== null ? m.prevAcc + "%" : "--"} ｜ 累計記録 ${m.totalAttempts}問</div>
+      </div>
+      <div class="monitor-kpi-card">
+        <div class="muted" style="font-size:11.5px; font-weight:700;">💡 ヒント依存度・自力正答率</div>
+        <div style="font-size:20px; font-weight:800; font-variant-numeric:tabular-nums;">
+          ${m.hintFreeAcc !== null ? m.hintFreeAcc + "%" : "--%"}
+          <span class="muted" style="font-size:12px; font-weight:600;">ヒントなし正答</span>
+        </div>
+        <div class="muted" style="font-size:11.5px;">ヒント使用率 ${m.hintRate}%（平均 ${m.avgHints}回/問）｜ 依存語 ${m.hintDependentWids.length}語</div>
+      </div>
+      <div class="monitor-kpi-card">
+        <div class="muted" style="font-size:11.5px; font-weight:700;">⏱ 回答時間変化 &amp; 混同語</div>
+        <div style="font-size:20px; font-weight:800; font-variant-numeric:tabular-nums;">
+          ${esc(speedTxt)}
+          <span class="muted" style="font-size:12px; font-weight:600;">形式基準比</span>
+        </div>
+        <div class="muted" style="font-size:11.5px;">🔀 混同注意語: <strong>${m.confusedWids.length}語</strong></div>
+      </div>`;
+
+    const fmtOrder = ["en2ja", "pat2ja", "ja2pat", "pat_cloze", "mcq", "ja2en", "cloze"];
+    const fmtEntries = fmtOrder.map(k => m.formatStats[k]).filter(Boolean);
+    fmtEl.innerHTML = fmtEntries.length
+      ? fmtEntries.map(st => `
+          <div class="monitor-fmt-card" data-fmt="${esc(st.fmt)}">
+            <div class="row space-between" style="gap:4px;">
+              <strong>${esc(st.label)}</strong>
+              <span class="badge ${st.acc < 60 ? "x" : st.acc < 80 ? "tri" : "ok"}">${st.acc}%</span>
+            </div>
+            <div class="mono" style="font-size:13px; font-weight:800;">
+              ${st.avgMs !== null ? `${(st.avgMs/1000).toFixed(1)}s` : "未計測"}
+              <span class="muted" style="font-size:11px; font-weight:600;">(目安 ≤${(st.fastMs/1000).toFixed(1)}s)</span>
+            </div>
+            <div class="muted" style="font-size:11px;">${st.count}問 ｜ 平均ヒント ${st.avgHints}回</div>
+          </div>`).join("")
+      : `<div class="muted" style="font-size:12px;">まだ回答履歴がありません。演習を始めると「型→日本語」など形式ごとの回答時間・ヒント回数が自動記録されます。</div>`;
+
+    if (btnAlert) {
+      btnAlert.textContent = `⚠️ 要監視語を特訓 (${m.alertWids.length}語)`;
+      btnAlert.disabled = m.alertWids.length === 0;
+      btnAlert.onclick = () => {
+        const words = m.alertWids.map(id => wordsMap.get(id)).filter(Boolean);
+        if (!words.length) return;
+        switchTab("study");
+        buildQueue("custom", words, `⚠️ 監視アラート特訓 (${words.length}語)`);
+      };
+    }
+    if (btnHint) {
+      btnHint.textContent = `💡 ヒント依存語を特訓 (${m.hintDependentWids.length}語)`;
+      btnHint.disabled = m.hintDependentWids.length === 0;
+      btnHint.onclick = () => {
+        const words = m.hintDependentWids.map(id => wordsMap.get(id)).filter(Boolean);
+        if (!words.length) return;
+        switchTab("study");
+        buildQueue("custom", words, `💡 ヒントなし定着特訓 (${words.length}語)`);
+      };
+    }
+    if (btnConf) {
+      btnConf.textContent = `🔀 混同語を特訓 (${m.confusedWids.length}語)`;
+      btnConf.disabled = m.confusedWids.length === 0;
+      btnConf.onclick = () => {
+        const words = m.confusedWids.map(id => wordsMap.get(id)).filter(Boolean);
+        if (!words.length) return;
+        state.showConfusable = true;
+        const chk = document.getElementById("showConfusableChk");
+        if (chk) chk.checked = true;
+        saveState();
+        switchTab("study");
+        buildQueue("custom", words, `🔀 類似語・混同克服特訓 (${words.length}語)`);
+      };
+    }
+
+    if (m.alerts.length) {
+      listEl.innerHTML = m.alerts.slice(0, 15).map(a => {
+        const w = a.wid ? wordsMap.get(a.wid) : null;
+        return `<div class="monitor-alert-item sev-${esc(a.severity)}" data-alert-type="${esc(a.type)}"${a.wid ? ` data-wid="${esc(a.wid)}"` : ""}>
+          <div style="flex:1 1 220px; min-width:0;">
+            <div class="row" style="gap:6px; flex-wrap:wrap; margin-bottom:2px;">
+              <span class="badge ${a.severity === "high" ? "x" : "tri"}">${esc(a.badge)}</span>
+              ${w ? `<strong>${esc(w.w)}</strong> <span class="muted" style="font-size:11.5px;">${esc((w.m || "").slice(0, 26))}</span>` : `<strong>全体トレンド</strong>`}
+            </div>
+            <div style="font-size:12px;">${esc(a.message)}</div>
+          </div>
+          ${w ? `<button type="button" class="ghost monitor-inspect-btn" data-wid="${esc(w.id)}" style="font-size:11.5px; padding:4px 9px; min-height:28px;">詳細・フック</button>` : ""}
+        </div>`;
+      }).join("");
+      listEl.querySelectorAll(".monitor-inspect-btn").forEach(btn => {
+        btn.addEventListener("click", () => openWordModal(btn.dataset.wid));
+      });
+    } else {
+      listEl.innerHTML = `<div class="muted" style="font-size:12px;">現在、ヒント回数停滞・回答時間急変・正答率急落のアラートはありません。</div>`;
+    }
+  }
+
   function getErrTags(wid) {
     if (!state || !state.errTags || !Array.isArray(state.errTags[wid])) return [];
     return state.errTags[wid];
@@ -2071,6 +2621,21 @@ const EMBEDDED_BUNDLE = null;
     } else {
       state.errTags[wid].push(tag);
       active = true;
+      if (tag === "confusion" || tag === "confusable") {
+        const now = Date.now();
+        const wm = state.wordMonitor && state.wordMonitor[wid];
+        if (Array.isArray(wm) && wm.length && (now - wm[wm.length - 1].ts) <= 180000) {
+          wm[wm.length - 1].confused = true;
+        }
+        if (Array.isArray(state.attemptLog)) {
+          for (let i = state.attemptLog.length - 1; i >= 0; i--) {
+            if (state.attemptLog[i].wid === wid && (now - state.attemptLog[i].ts) <= 180000) {
+              state.attemptLog[i].confused = true;
+              break;
+            }
+          }
+        }
+      }
     }
     saveState();
     return active;
@@ -2259,6 +2824,14 @@ const EMBEDDED_BUNDLE = null;
     if (cardMode === "en2jp" || cardMode === "en2ja" || cardMode === "recognition") {
       const fastMs = getLatThresholds("en2ja").fast || 2000;
       return Math.max(1.5, +((fastMs / 1000) / 0.8).toFixed(2)); // default 2.5s -> Easy <=2.0s, Good <=3.75s
+    }
+    if (cardMode === "pat2ja") {
+      const fastMs = getLatThresholds("pat2ja").fast || 4500;
+      return Math.max(3.5, +((fastMs / 1000) / 0.8).toFixed(2));
+    }
+    if (cardMode === "ja2pat") {
+      const fastMs = getLatThresholds("ja2pat").fast || 5500;
+      return Math.max(4.0, +((fastMs / 1000) / 0.8).toFixed(2));
     }
     if (cardMode === "pat_cloze") return 10.0 + typingBonusSec;
     if (cardMode === "cloze") return 8.0 + typingBonusSec;
@@ -3315,6 +3888,7 @@ const EMBEDDED_BUNDLE = null;
     const daysLeft = getDaysUntilExam();
     if (boostBadge) boostBadge.style.display = (daysLeft !== null && daysLeft >= 0 && daysLeft <= 14) ? "inline-flex" : "none";
     if (cdEl) cdEl.textContent = daysLeft !== null ? (daysLeft >= 0 ? `あと ${daysLeft} 日` : "試験終了") : "";
+    renderMonitorAlertStrip();
   }
 
   function renderStudy() {
@@ -3598,8 +4172,14 @@ const EMBEDDED_BUNDLE = null;
             fastThresholdMs: getLatThresholds("mcq").fast,
             hintUsed
           });
+          qItem._mcqMeta = {
+            isCorrect,
+            confusedWrong: !isCorrect && (mcq.qType === "confusable" || mcq.options[chosenIdx]?.errType === "confusable"),
+            latRecorded: false
+          };
           if (isHyperErr) {
-            recordLatency(w.id, "mcq", cardLatencyMs, false, { hyperError: true });
+            recordLatency(w.id, "mcq", cardLatencyMs, false, { hyperError: true, hints: studyHintStep, grade: "x", src: "study" });
+            qItem._mcqMeta.latRecorded = true;
             saveState();
           }
           const jaWrap = document.getElementById("studyMcqJaHintWrap");
@@ -3992,8 +4572,16 @@ const EMBEDDED_BUNDLE = null;
     if (undoStack.length > 20) undoStack.shift();
 
     let isFlashHyperErr = false;
+    const latFmt = qItem.cardMode === "free_recall"
+      ? "ja2en"
+      : qItem.cardMode === "mcq"
+        ? "mcq"
+        : qItem.cardMode === "pat_cloze"
+          ? "pat_cloze"
+          : qItem.cardMode === "cloze"
+            ? "cloze"
+            : "en2ja";
     if (grade === "x" && qItem.cardMode !== "mcq") {
-      const latFmt = qItem.cardMode === "free_recall" ? "ja2en" : "en2ja";
       isFlashHyperErr = isHypercorrectionError({
         isCorrect: false,
         timed: timerEnabled,
@@ -4001,10 +4589,29 @@ const EMBEDDED_BUNDLE = null;
         fastThresholdMs: getLatThresholds(latFmt).fast,
         hintUsed
       });
-      if (isFlashHyperErr) {
-        recordLatency(w.id, latFmt, cardLatencyMs, false, { hyperError: true });
-      }
     }
+    const alreadyRecordedMcqLat = Boolean(qItem.cardMode === "mcq" && qItem._mcqMeta && qItem._mcqMeta.latRecorded);
+    if (timerEnabled && !alreadyRecordedMcqLat) {
+      recordLatency(w.id, latFmt, cardLatencyMs, grade !== "x", {
+        hyperError: isFlashHyperErr,
+        hints: studyHintStep,
+        grade,
+        src: "study"
+      });
+    }
+    const telemetryTs = Date.now();
+    undoEntry.telemetryTs = telemetryTs;
+    const realtimeAlert = recordAttemptTelemetry({
+      wid: w.id,
+      fmt: latFmt,
+      src: "study",
+      ms: timerEnabled ? cardLatencyMs : null,
+      timed: timerEnabled,
+      hints: studyHintStep,
+      ok: grade !== "x",
+      grade,
+      confused: Boolean(qItem._mcqMeta && qItem._mcqMeta.confusedWrong)
+    });
 
     if (grade === "x") {
       if (!wasSuspended && nextCard.leechSuspended) {
@@ -4023,6 +4630,8 @@ const EMBEDDED_BUNDLE = null;
             ? `❌「${w.w}」を4枚後に基本形式で再テストします`
             : `❌「${w.w}」を4枚後に再テストします`));
       }
+    } else if (realtimeAlert) {
+      toast(`📡 監視アラート「${w.w}」：${realtimeAlert.badge}`);
     }
     saveState(); sessionIndex += 1; renderStudy();
   }
@@ -4034,6 +4643,7 @@ const EMBEDDED_BUNDLE = null;
   document.getElementById("undoBtn").addEventListener("click", () => {
     const last = undoStack.pop(); if (!last) return;
     state.cards[last.id] = last.prevCard;
+    popLastAttemptTelemetry(last.id, last.telemetryTs || 0);
     const t = todayStr(0);
     const dk = last.grade === "easy" ? "ok" : last.grade;
     if (state.daily[t] && state.daily[t].done > 0) {
@@ -4401,6 +5011,7 @@ const EMBEDDED_BUNDLE = null;
           </div>`).join("")
         : `<div class="muted" style="font-size:12px;">lapses ≥ ${LEECH_THRESHOLD} の要注意問題はありません。</div>`;
     }
+    renderLearningMonitor();
   }
   document.getElementById("batchStageFilter").addEventListener("change", renderSchedule);
 
@@ -4521,6 +5132,25 @@ const EMBEDDED_BUNDLE = null;
       ${renderMergedHookPanelHtml(w.id, true)}
       ${aiRevHtml}
       ${renderErrTagTogglesHtml(w.id)}
+      ${(() => {
+        const wm = analyzeWordMonitor(w.id);
+        const wLogs = (state.wordMonitor && Array.isArray(state.wordMonitor[w.id])) ? state.wordMonitor[w.id] : [];
+        if (!wLogs.length) return "";
+        const rowsHtml = wLogs.slice(-5).reverse().map(l => {
+          const fmtLbl = MONITOR_FMT_LABELS[l.fmt] || l.fmt;
+          const timeLbl = typeof l.ms === "number" ? `${(l.ms/1000).toFixed(1)}s` : "未計測";
+          const resBadge = l.ok ? `<span class="badge ok">⭕</span>` : `<span class="badge x">❌</span>`;
+          return `<div class="monitor-hist-row">
+            <span>${resBadge} <strong>${esc(fmtLbl)}</strong></span>
+            <span class="mono muted">⏱ ${esc(timeLbl)} ｜ 💡ヒント${l.hints || 0}回${l.confused ? " ｜ 🔀混同" : ""}</span>
+          </div>`;
+        }).join("");
+        const alertHtml = wm.alerts.map(a => `<div class="monitor-alert-item sev-${esc(a.severity)}" style="padding:6px 9px; font-size:12px;"><span><strong>${esc(a.badge)}</strong> ${esc(a.message)}</span></div>`).join("");
+        return `<details data-testid="modal-word-monitor" ${wm.alerts.length ? "open" : ""} style="border:1px solid var(--border); border-radius:10px; padding:8px 10px; background:var(--surface);">
+          <summary style="cursor:pointer; font-size:12px; font-weight:800; color:var(--accent);">📡 想起・ヒント履歴（${wm.count}回 ｜ 正答率 ${wm.acc}% ｜ 平均ヒント ${wm.avgHints}回${wm.avgMs !== null ? ` ｜ 平均 ${(wm.avgMs/1000).toFixed(1)}s` : ""}）</summary>
+          <div class="stack" style="gap:5px; margin-top:7px;">${alertHtml}${rowsHtml}</div>
+        </details>`;
+      })()}
       ${isLeechWord && !hasUserGen ? `<div data-testid="modal-leech-generation-cue" style="font-size:12.5px; padding:8px 11px; border-radius:9px; background:var(--tri-bg); border:1px solid var(--tri-fg); color:var(--ink); font-weight:700; word-break:break-word;">✍️ 生成効果ヒント：Leech語です。下の欄に自分だけの連想や1行例文を書いて定着させましょう。</div>` : ""}
       <div class="hook-workshop-grid">
         <div style="font-size:12px; font-weight:800; color:var(--accent);">🧩 自分用の3軸記憶フック（入力すると最優先で表示）</div>
@@ -5055,7 +5685,10 @@ const EMBEDDED_BUNDLE = null;
     pqRevealed = false; pqHintUsed = false; pqHintStep = 0;
     const pqHints = buildPatternThreeStepHints(p, isJa2En);
 
-    const patTargetSec = getStudyTargetTimeSec("pat_cloze");
+    const pqFmt = isJa2En ? "ja2pat" : "pat2ja";
+    const pqTh = getLatThresholds(pqFmt);
+    const pqFastSecStr = (pqTh.fast / 1000).toFixed(1).replace(/\.0$/, "");
+    const patTargetSec = getStudyTargetTimeSec(pqFmt);
     const pX = previewNext(c, "x", 3000, { targetTimeSec: patTargetSec }), pTri = previewNext(c, "tri", 3000, { targetTimeSec: patTargetSec }), pOk = previewNext(c, "ok", 1400, { targetTimeSec: patTargetSec });
 
     host.innerHTML = `<div class="flashcard">
@@ -5111,8 +5744,8 @@ const EMBEDDED_BUNDLE = null;
 
         <div class="grade-bar">
           <button class="grade-btn g-x" id="pqGX"><span class="grade-main" style="color:var(--x-fg);">❌ 忘れた</span><span class="grade-next">→ ${pX.label}</span></button>
-          <button class="grade-btn g-tri" id="pqGTri"><span class="grade-main" style="color:var(--tri-fg);">🔺 迷った/&gt;2秒</span><span class="grade-next">→ ${pTri.label}</span><span class="grade-rec-tag" id="pqRecTri" style="display:none;">推奨</span></button>
-          <button class="grade-btn g-ok" id="pqGOk"><span class="grade-main" style="color:var(--ok-fg);">レ 即答/≤2秒</span><span class="grade-next">→ ${pOk.label}</span><span class="grade-rec-tag" id="pqRecOk" style="display:none;">推奨</span></button>
+          <button class="grade-btn g-tri" id="pqGTri"><span class="grade-main" style="color:var(--tri-fg);">🔺 迷った/&gt;${pqFastSecStr}秒</span><span class="grade-next">→ ${pTri.label}</span><span class="grade-rec-tag" id="pqRecTri" style="display:none;">推奨</span></button>
+          <button class="grade-btn g-ok" id="pqGOk"><span class="grade-main" style="color:var(--ok-fg);">レ 即答/≤${pqFastSecStr}秒</span><span class="grade-next">→ ${pOk.label}</span><span class="grade-rec-tag" id="pqRecOk" style="display:none;">推奨</span></button>
         </div>
       </div>
     </div>`;
@@ -5137,7 +5770,7 @@ const EMBEDDED_BUNDLE = null;
         });
       }
       if (!pqTimerOn && !pqHintUsed) return;
-      if (pqHintUsed || pqLatMs > 2000) {
+      if (pqHintUsed || (pqTimerOn && pqLatMs > pqTh.fast)) {
         document.getElementById("pqGTri").classList.add("recommended");
         const r = document.getElementById("pqRecTri"); r.style.display = "inline"; r.textContent = pqHintUsed ? `ヒント${pqHintStep}使用・推奨` : `${(pqLatMs/1000).toFixed(1)}秒・推奨`;
       } else {
@@ -5147,7 +5780,26 @@ const EMBEDDED_BUNDLE = null;
     };
     const doGrade = (g) => {
       if (!pqRevealed) return;
-      state.patCards[p.key] = previewNext(c, g, pqTimerOn ? pqLatMs : 1500, { mode: "fill_in_blank", hintsUsed: pqHintStep, targetTimeSec: getStudyTargetTimeSec("pat_cloze"), applyFuzz: true, cardId: p.key }).next;
+      state.patCards[p.key] = previewNext(c, g, pqTimerOn ? pqLatMs : 1500, { mode: "fill_in_blank", hintsUsed: pqHintStep, targetTimeSec: patTargetSec, applyFuzz: true, cardId: p.key }).next;
+      if (p.wid) {
+        if (pqTimerOn) {
+          recordLatency(p.wid, pqFmt, pqLatMs, g !== "x", { hints: pqHintStep, grade: g, src: "pquiz" });
+        }
+        const pqAlert = recordAttemptTelemetry({
+          wid: p.wid,
+          fmt: pqFmt,
+          src: "pquiz",
+          ms: pqTimerOn ? pqLatMs : null,
+          timed: pqTimerOn,
+          hints: pqHintStep,
+          ok: g !== "x",
+          grade: g,
+          confused: false
+        });
+        if (g !== "x" && pqAlert) {
+          toast(`📡 監視アラート「${p.w || p.en}」：${pqAlert.badge}`);
+        }
+      }
       if (g === "x") {
         pqDeck.splice(Math.min(pqDeck.length, pqIdx + 6), 0, entry);
         toast(`❌「${p.en}」を5枚後に再テストします`);
@@ -7545,7 +8197,8 @@ const EMBEDDED_BUNDLE = null;
       });
 
       // B1: Never record fake latency when timerOn === false
-      if (timed) recordLatency(w.id, fmt, ms, rawGrade !== "x", { hyperError: isHyperErr });
+      const effectiveGrade = (rawGrade === "ok" && (isSlow || loopState.hintUsed)) ? "tri" : rawGrade;
+      if (timed) recordLatency(w.id, fmt, ms, rawGrade !== "x", { hyperError: isHyperErr, hints: loopState.hintStep, grade: effectiveGrade, src: "loop" });
       let errTagRecorded = "";
       if (isSlow && rawGrade !== "x") {
         addErrTag(w.id, "slow");
@@ -7559,7 +8212,20 @@ const EMBEDDED_BUNDLE = null;
         errTagRecorded = "prep_pattern";
       }
 
-      const effectiveGrade = (rawGrade === "ok" && (isSlow || loopState.hintUsed)) ? "tri" : rawGrade;
+      const loopFlashAlert = recordAttemptTelemetry({
+        wid: w.id,
+        fmt,
+        src: "loop",
+        ms,
+        timed,
+        hints: loopState.hintStep,
+        ok: rawGrade !== "x",
+        grade: effectiveGrade,
+        confused: false
+      });
+      if (rawGrade !== "x" && loopFlashAlert) {
+        toast(`📡 監視アラート「${w.w}」：${loopFlashAlert.badge}`);
+      }
       const wasNew = !c.st || c.st === "new";
       state.cards[w.id] = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, {
         mode: loopStudyMode,
@@ -7799,7 +8465,8 @@ const EMBEDDED_BUNDLE = null;
         hintUsed: loopState.hintUsed
       });
 
-      if (timed) recordLatency(w.id, "mcq", ms, isCorrect, { hyperError: isHyperErr });
+      const effectiveGrade = !isCorrect ? "x" : (isSlow || loopState.hintUsed) ? "tri" : "ok";
+      if (timed) recordLatency(w.id, "mcq", ms, isCorrect, { hyperError: isHyperErr, hints: loopState.hintStep, grade: effectiveGrade, src: "loop" });
       let recordedTag = "";
       if (!isCorrect) {
         recordedTag = chosenOpt.errType || (mcq.qType === "confusable" ? "confusable" : mcq.qType === "prep_pattern" ? "prep_pattern" : "unlearned");
@@ -7813,7 +8480,20 @@ const EMBEDDED_BUNDLE = null;
         loopState.weakIds.add(w.id);
       }
 
-      const effectiveGrade = !isCorrect ? "x" : (isSlow || loopState.hintUsed) ? "tri" : "ok";
+      const loopMcqAlert = recordAttemptTelemetry({
+        wid: w.id,
+        fmt: "mcq",
+        src: "loop",
+        ms,
+        timed,
+        hints: loopState.hintStep,
+        ok: isCorrect,
+        grade: effectiveGrade,
+        confused: !isCorrect && (recordedTag === "confusable" || recordedTag === "confusion" || mcq.qType === "confusable")
+      });
+      if (isCorrect && loopMcqAlert) {
+        toast(`📡 監視アラート「${w.w}」：${loopMcqAlert.badge}`);
+      }
       const wasNew = !c.st || c.st === "new";
       const srsRes = previewNext(c, effectiveGrade, timed ? (isFast ? 1000 : ms) : 1500, {
         mode: "multiple_choice",
@@ -8045,6 +8725,7 @@ const EMBEDDED_BUNDLE = null;
 
   document.getElementById("loopThresholdBtn")?.addEventListener("click", () => {
     const tEn = getLatThresholds("en2ja"), tJa = getLatThresholds("ja2en"), tMcq = getLatThresholds("mcq");
+    const tPatJa = getLatThresholds("pat2ja"), tJaPat = getLatThresholds("ja2pat");
     modalBox.innerHTML = `
       <div class="row space-between">
         <strong style="font-size:16px;">⏱ 形式別・想起スピード基準秒カスタマイズ</strong>
@@ -8073,6 +8754,20 @@ const EMBEDDED_BUNDLE = null;
             <label style="font-size:12px;">合格上限(秒): <input id="thMcqPass" type="number" step="0.1" min="0.1" max="60" value="${(tMcq.pass/1000).toFixed(1)}" style="width:85px;" /></label>
           </div>
         </div>
+        <div class="step-box">
+          <strong>📐 型 → 日本語（初期値: 即答 4.5s / 合格 7.5s）</strong>
+          <div class="row" style="gap:10px;">
+            <label style="font-size:12px;">即答(秒): <input id="thPatJaFast" type="number" step="0.1" min="0.1" max="30" value="${(tPatJa.fast/1000).toFixed(1)}" style="width:85px;" /></label>
+            <label style="font-size:12px;">合格上限(秒): <input id="thPatJaPass" type="number" step="0.1" min="0.1" max="60" value="${(tPatJa.pass/1000).toFixed(1)}" style="width:85px;" /></label>
+          </div>
+        </div>
+        <div class="step-box">
+          <strong>🇯🇵 日本語 → 型（初期値: 即答 5.5s / 合格 9.0s）</strong>
+          <div class="row" style="gap:10px;">
+            <label style="font-size:12px;">即答(秒): <input id="thJaPatFast" type="number" step="0.1" min="0.1" max="30" value="${(tJaPat.fast/1000).toFixed(1)}" style="width:85px;" /></label>
+            <label style="font-size:12px;">合格上限(秒): <input id="thJaPatPass" type="number" step="0.1" min="0.1" max="60" value="${(tJaPat.pass/1000).toFixed(1)}" style="width:85px;" /></label>
+          </div>
+        </div>
       </div>
       <div class="row space-between">
         <button id="thResetDef" class="ghost" style="font-size:12px;">初期値に戻す</button>
@@ -8093,7 +8788,15 @@ const EMBEDDED_BUNDLE = null;
       const ef = readMs("thEnFast", 2.0), ep = Math.max(ef, readMs("thEnPass", 3.5));
       const jf = readMs("thJaFast", 3.5), jp = Math.max(jf, readMs("thJaPass", 5.5));
       const mf = readMs("thMcqFast", 5.0), mp = Math.max(mf, readMs("thMcqPass", 8.0));
-      state.latThresholds = { en2ja: { fast: ef, pass: ep }, ja2en: { fast: jf, pass: jp }, mcq: { fast: mf, pass: mp } };
+      const pjf = readMs("thPatJaFast", 4.5), pjp = Math.max(pjf, readMs("thPatJaPass", 7.5));
+      const jpf = readMs("thJaPatFast", 5.5), jpp = Math.max(jpf, readMs("thJaPatPass", 9.0));
+      state.latThresholds = {
+        en2ja: { fast: ef, pass: ep },
+        ja2en: { fast: jf, pass: jp },
+        mcq: { fast: mf, pass: mp },
+        pat2ja: { fast: pjf, pass: pjp },
+        ja2pat: { fast: jpf, pass: jpp }
+      };
       saveState(); modalBg.classList.remove("open"); toast("基準秒を保存しました"); renderLoopTab();
     };
   });
@@ -8118,7 +8821,10 @@ const EMBEDDED_BUNDLE = null;
       const pats = (w.pt || []).slice(0, 2).map(fmtPat).join(" / ");
       const logs = (state.latLog && state.latLog[w.id]) || [];
       const avgMs = logs.length ? Math.round(logs.reduce((a, x) => a + (x.ms || 0), 0) / logs.length) : null;
-      return `- wid: "${w.id}" | 単語: ${w.w} (${w.pos}) | 意味: ${w.m}${pats ? ` | 型: ${pats}` : ""}${tags ? ` | 弱点タグ: ${tags}` : ""}${avgMs ? ` | 平均想起: ${(avgMs / 1000).toFixed(1)}s` : ""}`;
+      const wm = analyzeWordMonitor(w.id);
+      const hintInfo = wm.count ? ` | 平均ヒント: ${wm.avgHints}回` : "";
+      const alertInfo = wm.alerts.length ? ` | 監視警告: ${wm.alerts[0].badge}` : "";
+      return `- wid: "${w.id}" | 単語: ${w.w} (${w.pos}) | 意味: ${w.m}${pats ? ` | 型: ${pats}` : ""}${tags ? ` | 弱点タグ: ${tags}` : ""}${avgMs ? ` | 平均想起: ${(avgMs / 1000).toFixed(1)}s` : ""}${hintInfo}${alertInfo}`;
     }).join("\n");
 
     const commonRules = [
