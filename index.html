@@ -1329,6 +1329,10 @@ const EMBEDDED_BUNDLE = null;
     if (low === "common" || /common|共通|標準|基本/i.test(raw)) return "common";
     return low;
   }
+  function sanitizeQuestionHints(rawHints) {
+    if (!Array.isArray(rawHints)) return [];
+    return rawHints.filter(x => typeof x === "string").map(x => x.trim()).filter(Boolean).slice(0, 4);
+  }
   function normalizeExtPack(packObj) {
     const hooks = (packObj && typeof packObj.hooks === "object" && packObj.hooks && !Array.isArray(packObj.hooks)) ? packObj.hooks : {};
     const rawCloze = (packObj && Array.isArray(packObj.cloze)) ? packObj.cloze : [];
@@ -1337,7 +1341,8 @@ const EMBEDDED_BUNDLE = null;
       return {
         ...c,
         family: normalizeFamilyId(c.family || ""),
-        level: normalizeLevel(c.level || "")
+        level: normalizeLevel(c.level || ""),
+        hints: sanitizeQuestionHints(c.hints)
       };
     }).filter(Boolean);
     return { hooks, cloze };
@@ -2580,7 +2585,8 @@ const EMBEDDED_BUNDLE = null;
         ja: String(v.ja || "").trim(),
         maskedEn: v.maskedEn ? String(v.maskedEn).trim() : "",
         clozeId: v.clozeId ? String(v.clozeId) : "",
-        fillText: v.fillText ? String(v.fillText).trim() : ""
+        fillText: v.fillText ? String(v.fillText).trim() : "",
+        hints: sanitizeQuestionHints(v.hints)
       });
     };
 
@@ -2605,7 +2611,8 @@ const EMBEDDED_BUNDLE = null;
         ja: String(q.ja || "").trim(),
         maskedEn: String(q.stem).trim(),
         clozeId: String(q.id || ""),
-        fillText
+        fillText,
+        hints: sanitizeQuestionHints(q.hints)
       });
     }
 
@@ -2648,10 +2655,38 @@ const EMBEDDED_BUNDLE = null;
   function buildConcretePatCloze(w, c, offset = 0) {
     if (!w) return null;
     const variants = getContextVariantsForWord(w);
-    if (!variants.length) return null;
     const wLow = String(w.w || "").trim().toLowerCase();
     const wStem = wLow.length > 4 ? wLow.slice(0, wLow.length - 1) : wLow;
     const escRx = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    // Extract concrete phrase candidates from w.pt whose English LHS has NO abstract slot tokens
+    const hasAbstractSlot = (enStr) => /(?:\b(?:A|B|C|O|S|V|SV|Ving|sb|sth|do)\b|(?:^|\s)[~-]ing\b|[人物事〜~]|モノ|\.\.\.)/.test(enStr);
+    const ptConcreteVars = [];
+    const seenConcreteEn = new Set(variants.filter(v => v.source !== "pattern").map(v => String(v.en || "").trim().toLowerCase().replace(/\s+/g, " ")));
+    for (const raw of (w.pt || [])) {
+      const trimmed = fmtPat(raw).trim();
+      if (!trimmed || /^(⚠️|★|Q:|⇔|＝|=)/.test(trimmed)) continue;
+      const pair = parsePatternPair(trimmed);
+      let en = "", ja = "";
+      if (pair) {
+        en = pair.en;
+        ja = pair.ja;
+      } else {
+        const eqIdx = trimmed.search(/[＝=]/);
+        const lhs = (eqIdx > 0 ? trimmed.slice(0, eqIdx) : trimmed).replace(/[（「][^）」]*[）」]/g, "").trim();
+        if (/\s/.test(lhs) && /^[A-Za-z0-9\s'\-.,]+$/.test(lhs) && /[A-Za-z]{2,}/.test(lhs)) {
+          en = lhs;
+          ja = eqIdx > 0 ? trimmed.slice(eqIdx + 1).trim() : "";
+        }
+      }
+      if (!en || !/\s/.test(en) || hasAbstractSlot(en)) continue;
+      const key = en.toLowerCase().replace(/\s+/g, " ");
+      if (seenConcreteEn.has(key)) continue;
+      seenConcreteEn.add(key);
+      ptConcreteVars.push({ source: "pt_concrete", en, ja: ja || w.m || "", hints: [] });
+    }
+
+    if (!variants.length && !ptConcreteVars.length) return null;
 
     // Priority 1: ext_cloze with preposition/grammar blank (fillText !== headword)
     const extPreps = variants.filter(v => {
@@ -2669,15 +2704,19 @@ const EMBEDDED_BUNDLE = null;
         answeredHtml: esc(v.maskedEn).replace(/\(\s{2,}\)|_{3,}/g, `<span class="cloze-blank" style="background:var(--ok-bg); color:var(--ok-fg); border-color:var(--ok-fg);">${esc(v.fillText)}</span>`),
         ja: v.ja || w.m || "",
         answers: [v.fillText],
-        expectedDisplay: v.fillText
+        expectedDisplay: v.fillText,
+        hints: sanitizeQuestionHints(v.hints)
       };
     }
 
-    // Priority 2: base / ai_review phrase containing a pattern-derived preposition after the headword
-    const ptBlob = (w.pt || []).join(" ").toLowerCase();
+    // Priority 2: base / ai_review / concrete w.pt phrase containing a pattern-derived preposition after the headword
+    const ptNonTrap = (w.pt || [])
+      .filter(p => !String(p || "").trim().startsWith("⚠️"))
+      .map(p => String(p || "").replace(/[（(][^）)]*[×⚠️][^）)]*[）)]/g, ""));
+    const ptBlob = (ptNonTrap.length ? ptNonTrap : (w.pt || [])).join(" ").toLowerCase();
     const prepCandidates = ["into", "from", "with", "against", "about", "for", "as", "of", "to", "in", "on", "upon", "at", "by"]
       .filter(p => new RegExp(`\\b${p}\\b`, "i").test(ptBlob));
-    const phraseVars = variants.filter(v => v.source === "base" || v.source === "ai_review");
+    const phraseVars = [...variants.filter(v => v.source === "base" || v.source === "ai_review"), ...ptConcreteVars];
     for (const v of phraseVars) {
       const en = String(v.en || "").trim();
       if (!en || !prepCandidates.length) continue;
@@ -2700,14 +2739,15 @@ const EMBEDDED_BUNDLE = null;
             answeredHtml: `${esc(before)}<span class="cloze-blank" style="background:var(--ok-bg); color:var(--ok-fg); border-color:var(--ok-fg);">${esc(matched)}</span>${esc(after)}`,
             ja: v.ja || w.m || "",
             answers: [matched],
-            expectedDisplay: matched
+            expectedDisplay: matched,
+            hints: sanitizeQuestionHints(v.hints)
           };
         }
       }
     }
 
     // Priority 3: concrete phrase/example masking the headword itself (e.g. a____ a lot of water)
-    const wordVars = variants.filter(v => v.source === "base" || v.source === "ext_cloze" || v.source === "ai_review");
+    const wordVars = [...variants.filter(v => v.source === "base" || v.source === "ext_cloze" || v.source === "ai_review"), ...ptConcreteVars];
     if (wStem) {
       const wordRx = new RegExp(`\\b(${escRx(wStem)}[a-zA-Z]*)\\b`, "i");
       for (const v of wordVars) {
@@ -2725,7 +2765,8 @@ const EMBEDDED_BUNDLE = null;
             answeredHtml: `${esc(before)}<span class="cloze-blank" style="background:var(--ok-bg); color:var(--ok-fg); border-color:var(--ok-fg);">${esc(matched)}</span>${esc(after)}`,
             ja: v.ja || w.m || "",
             answers: [matched, w.w].filter(Boolean),
-            expectedDisplay: matched
+            expectedDisplay: matched,
+            hints: sanitizeQuestionHints(v.hints)
           };
         }
       }
@@ -2974,7 +3015,7 @@ const EMBEDDED_BUNDLE = null;
     }
     return dp[n];
   }
-  function evaluateTypedRecall(rawInput, w, cardMode, concreteCloze = null) {
+  function evaluateTypedRecall(rawInput, w, cardMode, concreteCloze = null, abstractTarget = null) {
     if (!rawInput || !rawInput.trim() || !w) return null;
     const normInput = normalizeRecallText(rawInput);
     const canonInput = canonRecallPat(normInput);
@@ -2999,7 +3040,10 @@ const EMBEDDED_BUNDLE = null;
       lhs = lhs.replace(/[\u3040-\u309f\u30a0-\u30ff]+.*$/g, "").replace(/\s+/g, " ").replace(/^[ ・/.,]+|[ ・/.,]+$/g, "").trim();
       if (lhs && /[A-Za-z]{2,}/.test(lhs)) rawLhsList.push(lhs);
     }
-    const allPatSources = [...displaySkels, ...rawLhsList];
+    const useSingleAbstract = Boolean(cardMode === "pat_cloze" && !concreteCloze && abstractTarget && String(abstractTarget.en || "").trim());
+    const allPatSources = useSingleAbstract
+      ? [String(abstractTarget.en).trim()]
+      : [...displaySkels, ...rawLhsList];
     const normFullSkels = [];
     const canonFullSkels = [];
     const slotFullSkels = [];
@@ -3015,9 +3059,11 @@ const EMBEDDED_BUNDLE = null;
     }
     const expectedDisplay = (cardMode === "pat_cloze" && concreteCloze && concreteCloze.expectedDisplay)
       ? concreteCloze.expectedDisplay
-      : (cardMode === "pat_cloze"
-        ? (displaySkels[0] || w.w)
-        : (skels.length ? skels.join(" / ") : w.w));
+      : (useSingleAbstract
+        ? String(abstractTarget.en).trim()
+        : (cardMode === "pat_cloze"
+          ? (displaySkels[0] || w.w)
+          : (skels.length ? skels.join(" / ") : w.w)));
 
     if (!normInput) {
       return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
@@ -3121,7 +3167,7 @@ const EMBEDDED_BUNDLE = null;
   }
 
   // --- Flashcard Renderer ---
-  let cardRevealed = false, hintUsed = false, studyHintStep = 0, cardStartTs = 0, cardLatencyMs = 0, latencyRaf = null, activeConcretePatCloze = null;
+  let cardRevealed = false, hintUsed = false, studyHintStep = 0, cardStartTs = 0, cardLatencyMs = 0, latencyRaf = null, activeConcretePatCloze = null, activeAbstractPatTarget = null;
   function stopLatency() { if (latencyRaf) cancelAnimationFrame(latencyRaf); latencyRaf = null; stopActiveAutoHint(); }
   function isStudyTypingActive() {
     const inp = document.getElementById("studyRecallInput");
@@ -3381,8 +3427,7 @@ const EMBEDDED_BUNDLE = null;
     const hasPat = w.pt && w.pt.length > 0;
     const sgs = (w.sg || []).map(gid => synGroupMap.get(gid)).filter(Boolean);
     cardRevealed = false; hintUsed = false; studyHintStep = 0; studyCtxOffset = 0;
-    const studyHintFmt = qItem.cardMode === "en2jp" ? "en2ja" : (qItem.cardMode === "mcq" ? "mcq" : "ja2en");
-    const studyHints = buildThreeStepHints(w, studyHintFmt);
+    activeConcretePatCloze = null; activeAbstractPatTarget = null;
 
     const mkBadge = w.mk==="x" ? `<span class="badge x">教材: ❌</span>`
       : w.mk==="tri" ? `<span class="badge tri">教材: 🔺</span>`
@@ -3456,6 +3501,7 @@ const EMBEDDED_BUNDLE = null;
 
     if (qItem.cardMode === "mcq") {
       const mcq = qItem.mcqObj || (qItem.mcqObj = buildStudyMcqForWord(w, sessionQueue.map(x => wordsMap.get(x.id)).filter(Boolean)));
+      const studyHints = buildHintsForQuestion(w, "mcq", { mcqItem: mcq });
       const circNums = ["①", "②", "③", "④"];
       const lvlMeta = mcq.level && LEVEL_META[mcq.level] ? LEVEL_META[mcq.level] : null;
       const lvlLabel = lvlMeta ? lvlMeta.label : "自動生成";
@@ -3633,6 +3679,7 @@ const EMBEDDED_BUNDLE = null;
     }
 
     let frontHtml = "";
+    let usedCtxVariantClozeBlank = false;
     const skels = extractVerbSkeletons(w);
     const jaPatPrompts = extractJapanesePatPrompts(w);
     if (qItem.cardMode === "cloze" && (ctxVariant || w.ph)) {
@@ -3667,6 +3714,7 @@ const EMBEDDED_BUNDLE = null;
       );
       const hasBlankInMaskedEn = Boolean(ctxVariant?.maskedEn && /\(\s{2,}\)|_{3,}/.test(ctxVariant.maskedEn));
       if (hasBlankInMaskedEn && !isPrepOrGramBlank && !maskWordInEn(ctxVariant.maskedEn)) {
+        usedCtxVariantClozeBlank = true;
         maskedHtml = esc(ctxVariant.maskedEn).replace(/\(\s{2,}\)|_{3,}/g, '<span class="cloze-blank">(    )</span>');
         jpText = ctxVariant.ja || w.m || "";
       } else {
@@ -3683,6 +3731,7 @@ const EMBEDDED_BUNDLE = null;
     } else if (qItem.cardMode === "pat_cloze") {
       activeConcretePatCloze = buildConcretePatCloze(w, c, studyCtxOffset);
       if (activeConcretePatCloze) {
+        activeAbstractPatTarget = null;
         const guideTxt = activeConcretePatCloze.kind === "prep"
           ? "📐 空欄に入る前置詞・語法を答えよう（解答で型を確認）"
           : "📐 文脈に合う英単語を答えよう（解答で型を確認）";
@@ -3691,14 +3740,18 @@ const EMBEDDED_BUNDLE = null;
           <div class="muted" style="font-size:14px; font-weight:600; margin-top:4px;">${esc(activeConcretePatCloze.ja)}</div>
           <div class="muted" style="font-size:12px; margin-top:4px;">${guideTxt}</div>`;
       } else {
-        const jaGuide = jaPatPrompts.length ? jaPatPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ") : esc(w.m);
+        activeAbstractPatTarget = extractPrimaryAbstractPattern(w);
+        const jaGuide = activeAbstractPatTarget.ja ? `「${esc(activeAbstractPatTarget.ja)}」` : esc(w.m);
         frontHtml = `
-          <div class="headword pattern-headword">${esc(w.w)} <span class="cloze-blank">[ ____ ]</span></div>
-          <div class="muted" style="font-size:15px; font-weight:700; margin-top:4px;">${jaGuide}</div>
-          <div class="muted" style="font-size:12px; margin-top:4px;">📐 後ろの型（前置詞・to do / ~ing・他動詞 O）を答えよう</div>`;
+          <div data-testid="pat-cloze-abstract">
+            <div class="headword pattern-headword">${esc(w.w)} <span class="cloze-blank">[ ____ ]</span></div>
+            <div class="muted" style="font-size:15px; font-weight:700; margin-top:4px;" data-testid="pat-cloze-abstract-ja">${jaGuide}</div>
+            <div class="muted" style="font-size:12px; margin-top:4px;">📐 最重要の1型（前置詞・to do / ~ing・他動詞 O）を答えよう</div>
+          </div>`;
       }
     } else if (qItem.cardMode === "free_recall") {
       activeConcretePatCloze = null;
+      activeAbstractPatTarget = null;
       const hasVerbPat = isVerbWord(w) && (skels.length > 0 || hasPat);
       frontHtml = `
         <div style="font-size:clamp(22px, 3.8vw, 30px); font-weight:800; line-height:1.42; margin:6px auto; max-width:640px;">${esc(w.m)}</div>
@@ -3709,6 +3762,7 @@ const EMBEDDED_BUNDLE = null;
         ${jaPatPrompts.length ? `<div class="ja-pat-prompt">🎯 型の日本語：${jaPatPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ")}</div>` : ""}`;
     } else {
       activeConcretePatCloze = null;
+      activeAbstractPatTarget = null;
       const primaryPat = getPrimaryVerbPattern(w);
       frontHtml = `
         <div class="headword${primaryPat ? " pattern-headword" : ""}">${esc(primaryPat || w.w)}</div>
@@ -3717,6 +3771,19 @@ const EMBEDDED_BUNDLE = null;
           <button id="audioWordBtn" class="ghost" style="font-size:13px;">🔊 発音</button>
         </div>`;
     }
+
+    const studyHints = buildHintsForQuestion(w, qItem.cardMode || "en2jp", {
+      concreteCloze: activeConcretePatCloze,
+      abstractTarget: activeAbstractPatTarget,
+      ctxVariant: (qItem.cardMode === "cloze" && usedCtxVariantClozeBlank) ? ctxVariant : null
+    });
+    const primaryAbstractInfo = (qItem.cardMode === "pat_cloze" || qItem.cardMode === "free_recall")
+      ? (activeAbstractPatTarget || extractPrimaryAbstractPattern(w))
+      : null;
+    const hasMultiplePatterns = Boolean(
+      (qItem.cardMode === "pat_cloze" || qItem.cardMode === "free_recall") &&
+      (skels.length > 1 || (primaryAbstractInfo && primaryAbstractInfo.totalCount > 1))
+    );
 
     const showTypedInput = qItem.cardMode === "free_recall" || qItem.cardMode === "pat_cloze";
     const typedPlaceholder = qItem.cardMode === "pat_cloze"
@@ -3768,6 +3835,7 @@ const EMBEDDED_BUNDLE = null;
           <div>
             ${qItem.cardMode !== "en2jp" ? `<div style="font-size:24px; font-weight:800; color:var(--accent);">${esc(w.w)} <span class="ipa" style="font-size:14px;">${w.ipa?"["+esc(w.ipa)+"]":""}</span></div>` : ""}
             ${(qItem.cardMode === "pat_cloze" || qItem.cardMode === "free_recall") && skels.length ? `<div class="skeleton-wrap" style="justify-content:flex-start; margin:6px 0;"><span style="font-size:12px; font-weight:800; color:var(--pat-fg);">正解の型:</span>${skels.map(sk => `<span class="skeleton-chip">📐 ${esc(sk)}</span>`).join("")}</div>` : ""}
+            ${hasMultiplePatterns ? `<div class="muted" style="font-size:11.5px; margin:2px 0 4px;" data-testid="other-patterns-note">※ 他の型は「動詞の型SRS」で1つずつ個別に復習できます</div>` : ""}
             <div class="meaning-main">${esc(w.m)}</div>
           </div>
           <button id="audioAnsBtn" style="font-size:12px;">🔊 単語</button>
@@ -3844,7 +3912,7 @@ const EMBEDDED_BUNDLE = null;
     let typedRes = null;
     if (studyInp) {
       studyInp.disabled = true;
-      typedRes = w ? evaluateTypedRecall(studyInp.value, w, qItem?.cardMode, activeConcretePatCloze) : null;
+      typedRes = w ? evaluateTypedRecall(studyInp.value, w, qItem?.cardMode, activeConcretePatCloze, activeAbstractPatTarget) : null;
       const tfb = document.getElementById("studyTypedFeedback");
       if (tfb) tfb.innerHTML = renderTypedRecallFeedbackHtml(typedRes);
     }
@@ -5305,6 +5373,37 @@ const EMBEDDED_BUNDLE = null;
     return out.slice(0, 2);
   }
 
+  function extractPrimaryAbstractPattern(w) {
+    if (!w) return { en: "", ja: "", note: "", totalCount: 0 };
+    const pairs = [];
+    const seen = new Set();
+    const wStr = String(w.w || "").trim();
+    const wMaskRx = wStr.length >= 2 ? new RegExp(`\\b${wStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi") : null;
+    for (const raw of (w.pt || [])) {
+      const r = parsePatternPair(raw);
+      if (!r || !r.en) continue;
+      const key = r.en.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const maskedJa = (r.ja && wMaskRx) ? r.ja.replace(wMaskRx, "〜") : (r.ja || "");
+      pairs.push({ en: r.en, ja: maskedJa, note: r.note || "" });
+    }
+    if (pairs.length) {
+      return {
+        en: pairs[0].en,
+        ja: pairs[0].ja || w.m || "",
+        note: pairs[0].note || "",
+        totalCount: pairs.length
+      };
+    }
+    return {
+      en: getPrimaryVerbPattern(w) || wStr,
+      ja: w.m || "",
+      note: "",
+      totalCount: 1
+    };
+  }
+
   function interleaveWords(words) {
     if (!words || words.length <= 2) return [...(words || [])];
     const pool = [...words].sort(() => Math.random() - 0.5);
@@ -5668,6 +5767,447 @@ const EMBEDDED_BUNDLE = null;
       { step: 2, shortTitle: "語源", title: "語源・パーツ分解", text: h2 },
       { step: 3, shortTitle: "例文", title: "例文・コロケーション", text: h3 },
       { step: 4, shortTitle: "類義", title: "類義語・対義語", text: h4 }
+    ];
+  }
+
+  const SAFE_FAMILY_CUE = {
+    transitive_trap:   "他動詞の罠（前置詞の要否に注意）",
+    intrans_prep:      "自動詞＋前置詞型",
+    svoo_vs_to:        "授与・伝達型（SVOOと前置詞の使い分け）",
+    svoc:              "SVOC・節／不定詞をとる型",
+    from_family:       "妨害・分離・区別を表す語法グループ",
+    with_family:       "供給・装備・関連を表す語法グループ",
+    of_family:         "奪取・通知・確信を表す語法グループ",
+    as_family:         "みなす・描写を表す語法グループ",
+    vocab_confusable:  "意味が似た紛らわしい語彙の使い分け",
+    inanimate_subject: "無生物主語×動詞の型",
+    stage5_polysemy:   "多義語の文脈判断",
+    stage3_usage:      "難関語法・コロケーション",
+    composition_trap:  "英作文での語法・前置詞トラップ"
+  };
+
+  function maskWordInitials(str, spaced = false) {
+    return String(str || "").trim().split(/\s+/).filter(Boolean).map(tok => {
+      if (tok.length <= 1) return "_";
+      const rest = spaced
+        ? Array(tok.length - 1).fill("_").join(" ")
+        : "_".repeat(tok.length - 1);
+      return spaced ? `${tok[0]} ${rest}` : `${tok[0]}${rest}`;
+    }).join(spaced ? "  " : " ");
+  }
+
+  function formatAnswerLengthHint(ans) {
+    const parts = String(ans || "").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "1語";
+    if (parts.length === 1) return `1語・全${parts[0].length}文字`;
+    const totalChars = parts.reduce((acc, p) => acc + p.length, 0);
+    return `${parts.length}語・全${totalChars}文字（${parts.map(p => `${p.length}文字`).join("＋")}）`;
+  }
+
+  function maskAbstractPatternInitials(enStr) {
+    return String(enStr || "").trim().split(/\s+/).filter(Boolean).map(tok => {
+      if (/^(?:[ABCOSTV]|SV|人|物|モノ|事|コト|理由|\/|\+)$/.test(tok)) return tok;
+      if (/^[~-]ing$/i.test(tok)) return `${tok[0]}___`;
+      if (/^Ving$/i.test(tok)) return "V___";
+      if (/^that[〜~]$/i.test(tok)) return "t___〜";
+      if (/^\(that\)[〜~]$/i.test(tok)) return "(t___)〜";
+      const preMasked = tok
+        .replace(/(^|[(\[/])([~-])ing(?=$|[)\]/])/gi, "$1$2___")
+        .replace(/(^|[(\[/])Ving(?=$|[)\]/])/g, "$1V___");
+      return preMasked.replace(/[A-Za-z]+/g, m => {
+        if (/^(?:[ABCOSTV]|SV)$/.test(m)) return m;
+        return m.length <= 1 ? "_" : m[0] + "_".repeat(m.length - 1);
+      });
+    }).join(" ");
+  }
+
+  function describeAbstractStructure(enStr, headword = "") {
+    const hwLow = String(headword || "").trim().toLowerCase();
+    const hwStem = hwLow.length > 4 ? hwLow.slice(0, hwLow.length - 1) : hwLow;
+    const tokens = String(enStr || "").trim().split(/\s+/).filter(Boolean);
+    let maskedCount = 0;
+    const out = tokens.map(tok => {
+      if (/^(?:(?:[ABCOSTV]|SV|人|物|モノ|事|コト|理由)(?:\/(?:[ABCOSTV]|SV|人|物|モノ|事|コト|理由))*|\/|\+)$/.test(tok)) return tok;
+      const core = tok.replace(/^[(\[]|[)\]]$/g, "").trim();
+      const coreLow = core.toLowerCase();
+      if (/^(?:be|get|become)$/.test(coreLow)) return tok;
+      if (hwLow && (coreLow === hwLow || (hwStem && coreLow.startsWith(hwStem)))) return tok;
+      maskedCount++;
+      if (tok.startsWith("(") && tok.endsWith(")")) return "([ ___ ])";
+      return "[ ___ ]";
+    });
+    if (maskedCount > 0) return out.join(" ");
+    if (/\bA\b/.test(enStr) && /\bB\b/.test(enStr)) {
+      return `SVOO構造（${headword || "動詞"} ＋ A ＋ B）`;
+    }
+    return `直接目的語をとる他動詞構造（${headword || "動詞"} ＋ 目的語）`;
+  }
+
+  function getPeerVerbsForHint(w, primaryFam, ans = "", max = 2) {
+    const peers = [];
+    const seen = new Set([(w && w.w ? w.w : "").toLowerCase()]);
+    const ansLow = String(ans || "").trim().toLowerCase();
+    const tryAdd = (cand) => {
+      if (!cand || !cand.w || peers.length >= max) return;
+      const lw = String(cand.w).trim().toLowerCase();
+      if (!lw || seen.has(lw) || (ansLow && lw === ansLow)) return;
+      seen.add(lw);
+      peers.push(String(cand.w).trim());
+    };
+    if (primaryFam && primaryFam !== "vocab_confusable") {
+      for (const cand of allWords) {
+        if (peers.length >= max) break;
+        if (cand.id === w.id) continue;
+        if (classifyVerbFamilies(cand).includes(primaryFam)) tryAdd(cand);
+      }
+    }
+    if (peers.length < max && ansLow && /^(?:to|of|from|with|as|on|upon|in|into|for|about|at|by|against)$/.test(ansLow)) {
+      const pRx = new RegExp(`\\b${ansLow.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+      for (const cand of allWords) {
+        if (peers.length >= max) break;
+        if (cand.id === w.id || !cand.pt || !cand.pt.length) continue;
+        const nonTrap = cand.pt.filter(p => !String(p || "").trim().startsWith("⚠️")).join(" ");
+        if (pRx.test(nonTrap)) tryAdd(cand);
+      }
+    }
+    if (peers.length < max) {
+      for (const gid of (w.sg || [])) {
+        const g = synGroupMap.get(gid);
+        if (!g) continue;
+        for (const it of (g.items || [])) {
+          if (peers.length >= max) break;
+          if (it.id !== w.id && it.word) tryAdd({ w: it.word });
+        }
+      }
+    }
+    return peers;
+  }
+
+  function buildHintsForQuestion(w, cardMode, ctx = {}) {
+    if (!w) return [];
+    // Priority 0: Per-question AI custom hints (rendered via esc(...) in renderStepHintsSectionHtml)
+    const rawCustom = (ctx && ctx.concreteCloze && Array.isArray(ctx.concreteCloze.hints) && ctx.concreteCloze.hints.length)
+      ? ctx.concreteCloze.hints
+      : (ctx && ctx.mcqItem && Array.isArray(ctx.mcqItem.hints) && ctx.mcqItem.hints.length)
+        ? ctx.mcqItem.hints
+        : (ctx && ctx.ctxVariant && Array.isArray(ctx.ctxVariant.hints) && ctx.ctxVariant.hints.length)
+          ? ctx.ctxVariant.hints
+          : [];
+    const customHints = sanitizeQuestionHints(rawCustom);
+    if (customHints.length) {
+      return customHints.map((h, i) => ({
+        step: i + 1,
+        shortTitle: `ヒント${i + 1}`,
+        title: `問題ヒント${i + 1}`,
+        text: h
+      }));
+    }
+
+    const mode = String(cardMode || "en2jp");
+    if (mode === "en2jp" || mode === "en2ja") {
+      return buildThreeStepHints(w, "en2ja");
+    }
+
+    const hk = getMergedHooks(w.id);
+    const sgs = (w.sg || []).map(gid => synGroupMap.get(gid)).filter(Boolean);
+    const fams = classifyVerbFamilies(w);
+    const primaryFam = fams.find(f => f !== "vocab_confusable") || fams[0] || "";
+    const famCue = SAFE_FAMILY_CUE[primaryFam] || "";
+    const trapNotes = (w.pt || []).filter(p => String(p || "").trim().startsWith("⚠️")).map(p => fmtPat(p).trim()).filter(Boolean);
+    const skels = extractVerbSkeletons(w);
+    const enPh = (w.ph || "").split("（")[0].trim();
+    const escRx = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    const synList = [];
+    for (const g of sgs) {
+      for (const it of (g.items || [])) {
+        if (it.id !== w.id && it.word && !synList.includes(it.word)) synList.push(it.word);
+      }
+    }
+    if (hk.cf && hk.cf.length) {
+      for (const cf of hk.cf) {
+        if (cf && !synList.includes(cf)) synList.push(cf);
+      }
+    }
+
+    const maskTargetsInText = (txt, targets = [], alsoMaskWord = false, blankWordMask = false) => {
+      let s = String(txt || "").trim();
+      if (!s) return "";
+      for (const rawT of targets) {
+        const t = String(rawT || "").trim();
+        if (!t) continue;
+        if (/^[~-]ing$/i.test(t) || /^Ving$/i.test(t)) {
+          s = s.replace(/(?:[~-]ing|\bVing\b|\bdoing\b)/gi, "[ ___ ]");
+          continue;
+        }
+        const qRx = new RegExp(`([「『"'])${escRx(t)}([」』"'])`, "gi");
+        s = s.replace(qRx, "$1[ ___ ]$2");
+        const wRx = new RegExp(`\\b${escRx(t)}\\b`, "gi");
+        s = s.replace(wRx, "[ ___ ]");
+        if (/[\s/]/.test(t)) {
+          for (const part of t.split(/[\s/]+/)) {
+            if (part.length >= 2 && !/^(?:[ABCOSTV]|SV)$/.test(part)) {
+              s = s.replace(new RegExp(`\\b${escRx(part)}\\b`, "gi"), "[ ___ ]");
+            }
+          }
+        }
+      }
+      if (alsoMaskWord && w && w.w) {
+        if (blankWordMask) {
+          const wStem = w.w.length > 4 ? w.w.slice(0, w.w.length - 1) : w.w;
+          if (wStem) {
+            s = s.replace(new RegExp(`\\b${escRx(wStem)}[a-zA-Z]*\\b`, "gi"), "[ ___ ]");
+          }
+        } else {
+          s = maskSpoilerInHint(s, w, "ja2en");
+        }
+      }
+      return s;
+    };
+
+    const extractPatternSpoilers = (enStr) => {
+      const hwLow = String(w.w || "").trim().toLowerCase();
+      const hwStem = hwLow.length > 4 ? hwLow.slice(0, hwLow.length - 1) : hwLow;
+      const out = [];
+      for (const rawTok of String(enStr || "").split(/[\s/]+/)) {
+        const tok = rawTok.replace(/^[(\[]|[)\]]$/g, "").trim();
+        if (!tok) continue;
+        if (/^(?:[ABCOSTV]|SV|人|物|モノ|事|コト|理由|\/|\+|be|get|become)$/i.test(tok)) continue;
+        const low = tok.toLowerCase();
+        if (hwLow && (low === hwLow || (hwStem && low.startsWith(hwStem)))) continue;
+        if (tok.length >= 2 && /[A-Za-z]/.test(tok) && !out.includes(tok)) out.push(tok);
+      }
+      return out;
+    };
+
+    // 1. pat_cloze — concrete preposition/grammar blank
+    if (mode === "pat_cloze" && ctx.concreteCloze && ctx.concreteCloze.kind === "prep") {
+      const ans = String(ctx.concreteCloze.expectedDisplay || (ctx.concreteCloze.answers && ctx.concreteCloze.answers[0]) || "").trim();
+      const ansTargets = Array.from(new Set([ans, ...(ctx.concreteCloze.answers || [])].filter(Boolean)));
+
+      const imgHint = inferWordImageHint(w, hk, sgs, "ja2en");
+      let h1 = "";
+      if (trapNotes.length) {
+        h1 = famCue ? `${trapNotes[0]} ｜ ${famCue}` : trapNotes[0];
+      } else if (imgHint && famCue) {
+        h1 = `${imgHint} ｜ ${famCue}`;
+      } else if (imgHint) {
+        h1 = `${w.w} のイメージ: ${imgHint}`;
+      } else if (famCue) {
+        h1 = famCue;
+      } else {
+        h1 = `動詞「${w.w}」のコアイメージと後ろの語との関係から前置詞・語法を選ぼう`;
+      }
+      h1 = maskTargetsInText(h1, ansTargets, false);
+
+      const matchedSkel = skels.find(sk => ans && new RegExp(`\\b${escRx(ans)}\\b`, "i").test(sk)) || skels[0] || "";
+      const skelMasked = matchedSkel ? maskTargetsInText(matchedSkel, ansTargets, false) : "";
+      const peers = getPeerVerbsForHint(w, primaryFam, ans, 2);
+      const h2Parts = [];
+      if (skelMasked) h2Parts.push(`骨格: ${skelMasked}`);
+      if (peers.length) h2Parts.push(`同じ型の仲間: ${peers.join(" / ")}`);
+      const h2 = maskTargetsInText(h2Parts.join(" ｜ ") || "空欄前後の動詞と目的語のつながりに注目しよう", ansTargets, false);
+
+      const h3 = formatAnswerLengthHint(ans);
+      const h4 = `頭文字: ${maskWordInitials(ans, false)}`;
+
+      return [
+        { step: 1, shortTitle: "語法", title: "語法イメージ・注意", text: h1 },
+        { step: 2, shortTitle: "構造", title: "構文の骨格・仲間", text: h2 },
+        { step: 3, shortTitle: "文字数", title: "語数・文字数", text: h3 },
+        { step: 4, shortTitle: "頭文字", title: "頭文字ヒント", text: h4 }
+      ];
+    }
+
+    // 2. pat_cloze (concrete word blank) or cloze
+    if ((mode === "pat_cloze" && ctx.concreteCloze && ctx.concreteCloze.kind === "word") || mode === "cloze") {
+      const targetWord = String((ctx.concreteCloze && ctx.concreteCloze.expectedDisplay) || w.w || "").trim();
+      const wordTargets = Array.from(new Set([targetWord, w.w].filter(Boolean)));
+
+      const imgHint = inferWordImageHint(w, hk, sgs, "ja2en");
+      const h1 = maskTargetsInText(imgHint ? `${w.pos || "語"} / ${imgHint}` : `${w.pos || "語"}（Stage ${w.s} #${w.n}）`, wordTargets, true);
+
+      let h2 = "";
+      if (hk.mp && hk.mp.length) {
+        h2 = hk.mp.map(m => `${(m.part || "")[0] || ""}…［${m.gloss}］`).join(" ＋ ");
+      } else if (hk.et) {
+        const etShort = maskTargetsInText(hk.et, wordTargets, true).replace(/^[A-Z0-9_]+:\s*/i, "").split(/[。→]/)[0].trim();
+        h2 = etShort.length > 42 ? etShort.slice(0, 42) + "…" : etShort;
+      } else if (hk.kn) {
+        const knShort = maskTargetsInText(hk.kn, wordTargets, true).replace(/^[A-Z0-9_]+:\s*/i, "");
+        h2 = knShort.length > 36 ? knShort.slice(0, 36) + "…" : knShort;
+      } else {
+        h2 = `語源データなし（${w.pos || "語"}・全${targetWord.length}文字）`;
+      }
+      h2 = maskTargetsInText(h2, wordTargets, true);
+
+      const h3Parts = [];
+      if (skels.length) h3Parts.push(`型: ${maskTargetsInText(skels[0], wordTargets, true)}`);
+      if (synList.length) h3Parts.push(`類義語: ${synList.slice(0, 3).join(", ")}`);
+      else if (w.rel) {
+        const relMasked = maskTargetsInText(w.rel, wordTargets, true);
+        h3Parts.push(`関連: ${relMasked.length > 36 ? relMasked.slice(0, 36) + "…" : relMasked}`);
+      }
+      const h3 = maskTargetsInText(h3Parts.join(" ｜ ") || `意味: ${String(w.m || "").slice(0, 26)}`, wordTargets, true);
+
+      const h4 = `${maskWordInitials(targetWord, true)}（全${targetWord.length}文字）`;
+
+      return [
+        { step: 1, shortTitle: "品詞", title: "品詞・イメージ", text: h1 },
+        { step: 2, shortTitle: "語源", title: "語源・パーツ分解", text: h2 },
+        { step: 3, shortTitle: "型・類義", title: "後ろの型・類義語", text: h3 },
+        { step: 4, shortTitle: "頭文字", title: "頭文字・文字数", text: h4 }
+      ];
+    }
+
+    // 3. pat_cloze — abstract 1-pattern fallback
+    if (mode === "pat_cloze") {
+      const absTarget = ctx.abstractTarget || extractPrimaryAbstractPattern(w);
+      const targetEn = String((absTarget && absTarget.en) || getPrimaryVerbPattern(w) || w.w || "").trim();
+      const patSpoilers = extractPatternSpoilers(targetEn);
+
+      const imgHint = inferWordImageHint(w, hk, sgs, "ja2en");
+      let h1 = "";
+      if (trapNotes.length) {
+        h1 = trapNotes[0];
+      } else if (absTarget && absTarget.note) {
+        h1 = absTarget.note;
+      } else {
+        h1 = [famCue, imgHint].filter(Boolean).join(" ｜ ") || `${w.pos || "動詞"}の最重要1型（Stage ${w.s} #${w.n}）`;
+      }
+      h1 = maskTargetsInText(h1, patSpoilers, false);
+
+      const h2 = describeAbstractStructure(targetEn, w.w);
+
+      let h3 = "";
+      if (hk.mp && hk.mp.length) {
+        h3 = hk.mp.map(m => `${m.part}［${m.gloss}］`).join(" ＋ ");
+      } else if (hk.et) {
+        const etShort = maskTargetsInText(hk.et, patSpoilers, false).replace(/^[A-Z0-9_]+:\s*/i, "").split(/[。→]/)[0].trim();
+        h3 = etShort.length > 42 ? etShort.slice(0, 42) + "…" : etShort;
+      } else if (enPh) {
+        h3 = maskTargetsInText(enPh, patSpoilers, false);
+      } else if (w.rel) {
+        const relMasked = maskTargetsInText(w.rel, patSpoilers, false);
+        h3 = relMasked.length > 40 ? relMasked.slice(0, 40) + "…" : relMasked;
+      } else {
+        const peers = getPeerVerbsForHint(w, primaryFam, patSpoilers[0] || "", 2);
+        h3 = peers.length
+          ? `同じ型の仲間: ${peers.join(" / ")}`
+          : `意味「${(absTarget && absTarget.ja) || w.m || ""}」に対応する英語の型を組み立てよう`;
+      }
+      h3 = maskTargetsInText(h3, patSpoilers, false);
+
+      const h4 = `頭文字: ${maskAbstractPatternInitials(targetEn)}`;
+
+      return [
+        { step: 1, shortTitle: "語法", title: "語法タイプ・注意", text: h1 },
+        { step: 2, shortTitle: "構造", title: "スロット構造", text: h2 },
+        { step: 3, shortTitle: "文脈", title: "語源・関連ヒント", text: h3 },
+        { step: 4, shortTitle: "頭文字", title: "型の頭文字", text: h4 }
+      ];
+    }
+
+    // 4. mcq (Study & Loop Drill)
+    if (mode === "mcq") {
+      const mcq = ctx.mcqItem || null;
+      const correctText = (mcq && Array.isArray(mcq.options) && mcq.options[mcq.answer]?.text)
+        ? String(mcq.options[mcq.answer].text).trim()
+        : "";
+      const mcqTargets = Array.from(new Set([correctText].filter(Boolean)));
+      const isPrepMcq = Boolean(mcq && mcq.qType === "prep_pattern");
+      const hwLow = String(w.w || "").trim().toLowerCase();
+      const hwStem = hwLow.length > 4 ? hwLow.slice(0, hwLow.length - 1) : hwLow;
+      const stemHasHeadword = Boolean(
+        mcq && mcq.stem && hwStem &&
+        new RegExp(`\\b${escRx(hwStem)}[a-z]*\\b`, "i").test(String(mcq.stem))
+      );
+      const alsoMaskWord = !isPrepMcq || !stemHasHeadword || Boolean(
+        correctText && hwStem && correctText.toLowerCase().includes(hwStem)
+      );
+
+      const mcqFamId = mcq && mcq.family ? normalizeFamilyId(mcq.family) : primaryFam;
+      const focusCue = SAFE_FAMILY_CUE[mcqFamId] || (isPrepMcq ? "語法・前置詞の選択" : "文脈・語彙の選択");
+      let imgHint = inferWordImageHint(w, { ...hk, co: "" }, [], "mcq");
+      if (!imgHint && hk && hk.co) {
+        const coMasked = maskTargetsInText(hk.co, mcqTargets, alsoMaskWord, true).replace(/^[A-Z0-9_]+:\s*/i, "");
+        if (coMasked) imgHint = coMasked.length > 26 ? coMasked.slice(0, 26) + "…" : coMasked;
+      }
+      if (!imgHint && sgs.length) imgHint = `「${sgs[0].title}」系`;
+      const h1 = maskTargetsInText(imgHint ? `${focusCue} ｜ ${imgHint}` : `${focusCue}（${w.pos || "語"}）`, mcqTargets, alsoMaskWord, true);
+
+      const rawTrap = (mcq && mcq.trap) || trapNotes[0] || (skels.length ? `型の骨格: ${skels[0]}` : "") || (sgs.length && sgs[0].summary ? sgs[0].summary : "");
+      const h2 = maskTargetsInText(rawTrap || "空欄前後の動詞・目的語・前置詞のつながりに注目しよう", mcqTargets, alsoMaskWord, true);
+
+      let h3 = "";
+      if (mcq && mcq.ja) {
+        h3 = `和訳: ${maskTargetsInText(mcq.ja, mcqTargets, alsoMaskWord, true)}`;
+      } else if (hk.mp && hk.mp.length) {
+        h3 = hk.mp.map(m => `${alsoMaskWord ? "…" : m.part}［${m.gloss}］`).join(" ＋ ");
+      } else if (hk.et) {
+        const etShort = maskTargetsInText(hk.et, mcqTargets, alsoMaskWord, true).replace(/^[A-Z0-9_]+:\s*/i, "").split(/[。→]/)[0].trim();
+        h3 = etShort.length > 42 ? etShort.slice(0, 42) + "…" : etShort;
+      } else {
+        h3 = `意味ヒント: ${String(w.m || "").slice(0, 30)}`;
+      }
+
+      let h4 = "";
+      if (mcq && mcq.why) {
+        h4 = maskTargetsInText(mcq.why, mcqTargets, alsoMaskWord, true);
+      }
+      if (!h4) {
+        h4 = `頭文字ヒント: ${maskWordInitials(correctText || w.w, false)}`;
+      }
+
+      return [
+        { step: 1, shortTitle: "焦点", title: "出題の焦点・イメージ", text: h1 },
+        { step: 2, shortTitle: "語法", title: "語法ルール・罠", text: h2 },
+        { step: 3, shortTitle: "和訳", title: "和訳・語源ヒント", text: h3 },
+        { step: 4, shortTitle: "核心", title: "解説の核心", text: h4 }
+      ];
+    }
+
+    // 5. free_recall / ja2en
+    const imgHint = inferWordImageHint(w, hk, sgs, "ja2en");
+    const h1 = maskSpoilerInHint(imgHint ? `${w.pos || "語"} / ${imgHint}` : `${w.pos || "語"}（Stage ${w.s} #${w.n}）`, w, "ja2en");
+
+    const h2Parts = [];
+    if (hk.mp && hk.mp.length) {
+      h2Parts.push(hk.mp.map(m => `${(m.part || "")[0] || ""}…［${m.gloss}］`).join(" ＋ "));
+    } else if (hk.et) {
+      const etShort = maskSpoilerInHint(hk.et, w, "ja2en").replace(/^[A-Z0-9_]+:\s*/i, "").split(/[。→]/)[0].trim();
+      if (etShort) h2Parts.push(etShort.length > 36 ? etShort.slice(0, 36) + "…" : etShort);
+    } else if (hk.kn) {
+      const knShort = maskSpoilerInHint(hk.kn, w, "ja2en").replace(/^[A-Z0-9_]+:\s*/i, "");
+      if (knShort) h2Parts.push(knShort.length > 32 ? knShort.slice(0, 32) + "…" : knShort);
+    }
+    if (synList.length) h2Parts.push(`類義語: ${synList.slice(0, 3).join(", ")}`);
+    const h2 = maskSpoilerInHint(h2Parts.join(" ｜ ") || `全${w.w.length}文字（${w.pos || "語"}）`, w, "ja2en");
+
+    const primaryPat = getPrimaryVerbPattern(w) || (skels.length ? skels[0] : "");
+    const patSpoilers = primaryPat ? extractPatternSpoilers(primaryPat) : [];
+    let h3 = "";
+    if (enPh) {
+      h3 = maskTargetsInText(enPh, patSpoilers, true);
+    } else if (sgs.length && sgs[0].summary) {
+      h3 = maskSpoilerInHint(sgs[0].summary, w, "ja2en");
+    } else if (w.rel) {
+      const relMasked = maskSpoilerInHint(w.rel, w, "ja2en");
+      h3 = relMasked.length > 42 ? relMasked.slice(0, 42) + "…" : relMasked;
+    } else {
+      h3 = `Stage ${w.s} #${w.n}（${w.pos || "語"}）`;
+    }
+
+    const wordLenHint = `${maskWordInitials(w.w, true)}（全${w.w.length}文字）`;
+    const h4 = primaryPat
+      ? `${wordLenHint} ｜ 型: ${maskAbstractPatternInitials(primaryPat)}`
+      : wordLenHint;
+
+    return [
+      { step: 1, shortTitle: "品詞", title: "品詞・イメージ", text: h1 },
+      { step: 2, shortTitle: "語源", title: "語源・類義語", text: h2 },
+      { step: 3, shortTitle: "文脈", title: "例文・文脈", text: h3 },
+      { step: 4, shortTitle: "頭文字", title: "頭文字・型ヒント", text: h4 }
     ];
   }
 
@@ -6083,7 +6623,8 @@ const EMBEDDED_BUNDLE = null;
       options: opts,
       answer: opts.findIndex(o => o.isCorrect),
       why: String(picked.why || `正解は「${correctStr}」（${w.w}: ${w.m || ""}）`),
-      trap: String(picked.trap || "")
+      trap: String(picked.trap || ""),
+      hints: sanitizeQuestionHints(picked.hints)
     };
   }
 
@@ -6761,7 +7302,7 @@ const EMBEDDED_BUNDLE = null;
     const skels = extractVerbSkeletons(w);
     const jaPrompts = extractJapanesePatPrompts(w);
     const hasVerbPat = isVerbWord(w) && (skels.length > 0 || (w.pt && w.pt.length > 0));
-    const hints = buildThreeStepHints(w, fmt);
+    const hints = buildHintsForQuestion(w, fmt === "ja2en" ? "free_recall" : "en2jp");
     const tags = getErrTags(w.id);
 
     loopState.revealed = false;
@@ -7081,7 +7622,7 @@ const EMBEDDED_BUNDLE = null;
     const mcq = deckEntry.mcqObj || (deckEntry.mcqObj = buildMcqForWord(w, loopState.setWords, deckEntry.clozeItem || null));
     const c = getCard(w.id);
     const th = getLatThresholds("mcq");
-    const hints = buildThreeStepHints(w, "mcq");
+    const hints = buildHintsForQuestion(w, "mcq", { mcqItem: mcq });
     const circNums = ["①", "②", "③", "④"];
 
     const lvlMeta = mcq.level && LEVEL_META[mcq.level] ? LEVEL_META[mcq.level] : null;
@@ -7625,7 +8166,8 @@ const EMBEDDED_BUNDLE = null;
         `      "why": "正解の根拠と他選択肢が不可な理由（動詞の型・前置詞・無生物主語・英作減点観点）を1〜2文で簡潔に",`,
         `      "trap": "⚠️ 受験生が引っかかりやすい罠1行",`,
         `      "level": "common | march | national（旧帝大二次レベルは national）",`,
-        `      "confusable_wids": []`,
+        `      "confusable_wids": [],`,
+        `      "hints": ["段階ヒント1", "段階ヒント2", "段階ヒント3"]`,
         `    }`,
         `  ]`,
         `}`,
@@ -7815,7 +8357,8 @@ const EMBEDDED_BUNDLE = null;
         why: String(cObj.why || cObj.explanation || ""),
         trap: String(cObj.trap || ""),
         level: normalizeLevel(cObj.level || ""),
-        confusable_wids: Array.isArray(cObj.confusable_wids) ? cObj.confusable_wids : []
+        confusable_wids: Array.isArray(cObj.confusable_wids) ? cObj.confusable_wids : [],
+        hints: sanitizeQuestionHints(cObj.hints)
       };
       const dupIdx = nextCloze.findIndex(x => x.id === id || (x.wid === wid && x.stem === stem));
       if (dupIdx >= 0) {
@@ -8034,7 +8577,8 @@ const EMBEDDED_BUNDLE = null;
               choices: ["選択肢0", "選択肢1", "選択肢2", "選択肢3"],
               answer: 0,
               why: "正解の根拠と他選択肢が不可な理由",
-              trap: "⚠️ 受験生が引っかかりやすい罠1行"
+              trap: "⚠️ 受験生が引っかかりやすい罠1行",
+              hints: ["段階ヒント1", "段階ヒント2", "段階ヒント3"]
             }
           }
         ]
@@ -8079,7 +8623,8 @@ const EMBEDDED_BUNDLE = null;
             answer: ans,
             why: String(raw.mini_quiz.why || "").trim(),
             trap: String(raw.mini_quiz.trap || "").trim(),
-            confusable_wids: []
+            confusable_wids: [],
+            hints: sanitizeQuestionHints(raw.mini_quiz.hints)
           };
         }
       }

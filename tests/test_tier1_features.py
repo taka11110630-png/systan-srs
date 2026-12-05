@@ -2998,3 +2998,366 @@ def test_T1_55_concrete_pat_cloze_and_recall_variations(env: TestEnv) -> None:
         assert fb2.get_attribute("data-status") == "exact"
         s.assert_no_errors()
 
+
+def test_T1_56_per_question_hints_and_single_primary_abstract_pat(env: TestEnv) -> None:
+    """Per-question tailored hints (concrete prep & abstract), Option C single primary abstract pattern, and custom AI ext_cloze hints priority."""
+
+    def _seed_single_custom_lv1(page, word_obj: dict) -> None:
+        page.evaluate(
+            """(wordObj) => {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.customWords = [wordObj];
+                st.cards[wordObj.id] = {
+                    st: 'review', step: 2, iv: 2, ef: 2.3, fsrsS: 2.2, fsrsD: 5.0,
+                    reps: 2, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 2 * 86400000, due: today, dueTs: 0, note: ''
+                };
+                st.adaptiveApplied = true;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            word_obj,
+        )
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#tab-study.active").wait_for(state="visible")
+
+    def _click_all_manual_hints(page, expected_steps: int) -> tuple[list[str], list[str]]:
+        buttons = page.locator("#studyHintsHost button[data-hstep]")
+        assert buttons.count() == expected_steps, (
+            f"Expected {expected_steps} manual hint buttons, got {buttons.count()}"
+        )
+        assert page.locator("#studyHintsHost .step-hint-item").count() == 0, (
+            "Manual hints must stay hidden before clicking"
+        )
+        btn_labels: list[str] = []
+        for step in range(1, expected_steps + 1):
+            btn = page.locator(f"#studyHintsHost button[data-hstep='{step}']")
+            btn.wait_for(state="visible")
+            assert not btn.is_disabled(), f"Hint button step {step} should be enabled"
+            if step < expected_steps:
+                assert page.locator(f"#studyHintsHost button[data-hstep='{step + 1}']").is_disabled(), (
+                    f"Hint button step {step + 1} must stay disabled before step {step} is clicked"
+                )
+            btn_labels.append(btn.inner_text().strip())
+            btn.click()
+            assert page.locator("#studyHintsHost .step-hint-item").count() == step, (
+                f"Expected {step} hint item(s) after clicking step {step}"
+            )
+        items = page.locator("#studyHintsHost .step-hint-item")
+        hint_texts = [items.nth(i).inner_text().strip() for i in range(expected_steps)]
+        return btn_labels, hint_texts
+
+    # 1. Concrete prep pat_cloze tailored hints (no generic labels, length/initial hints shown, no answer leak)
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        _seed_single_custom_lv1(
+            s.page,
+            {
+                "id": "CUSTOM-ABSORB-HINTS",
+                "s": 1,
+                "n": 9611,
+                "w": "absorb",
+                "ipa": "",
+                "pos": "動詞",
+                "ph": "be absorbed in reading（読書に没頭している）",
+                "m": "を吸収する；に没頭している",
+                "pt": [
+                    "be absorbed in A ＝ Aに没頭している",
+                    "absorb A into B ＝ AをBに吸収する",
+                ],
+                "rel": "",
+                "mk": "",
+                "dt": [],
+                "b": "B9601-9650",
+            },
+        )
+        s.page.locator("#startSessionBtn").click()
+        concrete = s.page.locator("[data-testid='pat-cloze-concrete']")
+        concrete.wait_for(state="visible")
+        assert "absorbed" in concrete.inner_text()
+
+        prep_labels, prep_hints = _click_all_manual_hints(s.page, 4)
+        for generic in ("品詞", "語源", "例文", "類義"):
+            assert not any(generic in lbl for lbl in prep_labels), (
+                f"Expected preposition-tailored hint labels (not generic {generic!r}), got {prep_labels}"
+            )
+        joined_prep = "\n".join(prep_hints)
+        assert "2文字" in joined_prep, f"Expected length hint ('2文字') in concrete prep hints: {prep_hints}"
+        assert "i_" in joined_prep, f"Expected initial hint ('i_') in concrete prep hints: {prep_hints}"
+
+        standalone_in_rx = re.compile(r"(?<![A-Za-z])in(?![A-Za-z])", re.IGNORECASE)
+        for idx, txt in enumerate(prep_hints, 1):
+            assert not standalone_in_rx.search(txt), (
+                f"Concrete prep hint {idx} leaked standalone answer 'in': {txt!r}"
+            )
+        s.assert_no_errors()
+
+    # 2. Option C single primary abstract pattern fallback (only 1st pattern asked, no 'with' leak, strict 1st-pattern match)
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        _seed_single_custom_lv1(
+            s.page,
+            {
+                "id": "CUSTOM-PROVIDE-OPTC",
+                "s": 1,
+                "n": 9612,
+                "w": "provide",
+                "ipa": "",
+                "pos": "動詞",
+                "ph": "",
+                "m": "を供給する",
+                "pt": [
+                    "provide A with B ＝ AにBを供給する",
+                    "provide B for A ＝ BをAに供給する",
+                ],
+                "rel": "",
+                "mk": "",
+                "dt": [],
+                "b": "B9601-9650",
+            },
+        )
+        s.page.locator("#startSessionBtn").click()
+        abstract_el = s.page.locator("[data-testid='pat-cloze-abstract']")
+        abstract_el.wait_for(state="visible")
+        assert s.page.locator("[data-testid='pat-cloze-concrete']").count() == 0, (
+            "Word without concrete phrase must use abstract fallback, not pat-cloze-concrete"
+        )
+
+        word_stage_front = s.page.locator("#studyCardArea .word-stage").inner_text()
+        assert "AにBを供給する" in word_stage_front, (
+            f"Expected 1st pattern Japanese 'AにBを供給する' on front prompt, got: {word_stage_front!r}"
+        )
+        assert "／" not in word_stage_front, (
+            f"Option C abstract prompt must not join multiple patterns with '／': {word_stage_front!r}"
+        )
+        assert "BをAに供給する" not in word_stage_front, (
+            f"Option C abstract prompt must not include 2nd pattern Japanese: {word_stage_front!r}"
+        )
+
+        _abs_labels, abs_hints = _click_all_manual_hints(s.page, 4)
+        standalone_with_rx = re.compile(r"(?<![A-Za-z])with(?![A-Za-z])", re.IGNORECASE)
+        for idx, txt in enumerate(abs_hints, 1):
+            assert not standalone_with_rx.search(txt), (
+                f"Abstract fallback hint {idx} leaked standalone preposition 'with': {txt!r}"
+            )
+
+        # Typing the 2nd pattern ('B for A') must NOT return exact
+        inp = s.page.locator("[data-testid='typed-recall-input']")
+        inp.fill("B for A")
+        inp.press("Enter")
+        fb = s.page.locator("[data-testid='typed-recall-feedback']")
+        fb.wait_for(state="visible")
+        assert fb.get_attribute("data-status") != "exact", (
+            "Typing 2nd pattern 'B for A' must NOT match as exact when only 1st pattern was asked"
+        )
+
+        # Retry the exact same card (reload before grading preserves Lv.1 state) and type 1st pattern
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("[data-testid='pat-cloze-abstract']").wait_for(state="visible")
+        inp2 = s.page.locator("[data-testid='typed-recall-input']")
+        inp2.fill("Ｏ　ｗｉｔｈ　Ｂ")
+        inp2.press("Enter")
+        fb2 = s.page.locator("[data-testid='typed-recall-feedback']")
+        fb2.wait_for(state="visible")
+        assert fb2.get_attribute("data-status") == "exact", (
+            f"Expected 1st pattern ('Ｏ　ｗｉｔｈ　Ｂ') to match as exact, got {fb2.get_attribute('data-status')!r}"
+        )
+
+        # Slash-joined prepositions in abstract pat_cloze (e.g. 'rely on/upon A') must never leak 'on' or 'upon'
+        _seed_single_custom_lv1(
+            s.page,
+            {
+                "id": "CUSTOM-RELY-SLASH",
+                "s": 1,
+                "n": 9613,
+                "w": "rely",
+                "ipa": "",
+                "pos": "動詞",
+                "ph": "",
+                "m": "頼る",
+                "pt": ["rely on/upon A ＝ Aに頼る"],
+                "rel": "",
+                "mk": "",
+                "dt": [],
+                "b": "B9601-9650",
+            },
+        )
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("[data-testid='pat-cloze-abstract']").wait_for(state="visible")
+        _slash_labels, slash_hints = _click_all_manual_hints(s.page, 4)
+        slash_leak_rx = re.compile(r"(?<![A-Za-z])(?:on|upon)(?![A-Za-z])", re.IGNORECASE)
+        for idx, txt in enumerate(slash_hints, 1):
+            assert not slash_leak_rx.search(txt), (
+                f"Slash-joined abstract hint {idx} leaked 'on'/'upon': {txt!r}"
+            )
+        s.assert_no_errors()
+
+    # 3. Custom AI ext_cloze hints priority, non-string sanitization, cloze headword-fallback isolation, and irregular MCQ guard
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+        custom_pack = {
+            "version": "1.1",
+            "generated_at": "2026-12-05",
+            "hooks": {},
+            "cloze": [
+                {
+                    "id": "SYN-Q-CUSTOM-HINT-01",
+                    "wid": "SYN-S1-05",
+                    "family": "intrans_prep",
+                    "stem": "The contractor had to apologize (    ) the municipal board for the late blueprint.",
+                    "ja": "その請負業者は設計図の遅延について市議会に謝罪しなければならなかった。",
+                    "choices": ["to", "with", "for", "at"],
+                    "answer": 0,
+                    "why": "apologizeは自動詞で apologize to 人 for 理由 の型をとる。",
+                    "trap": "⚠️ apologize 人 は不可（to 人 が必須）",
+                    "level": "common",
+                    "hints": [123, {"bad": "obj"}, True, "独自ヒントA", "独自ヒントB", "独自ヒントC"],
+                },
+                {
+                    "id": "SYN-Q-CUSTOM-HINT-02",
+                    "wid": "CUSTOM-FAMILIAR-CLOZE",
+                    "family": "intrans_prep",
+                    "stem": "She is very familiar (    ) modern architecture.",
+                    "ja": "彼女は近代建築にとても詳しい。",
+                    "choices": ["with", "to", "in", "at"],
+                    "answer": 0,
+                    "why": "be familiar with A（Aに詳しい）の定番表現。",
+                    "trap": "⚠️ familiar to は主語が物になる",
+                    "level": "common",
+                    "hints": ["PREP_ONLY_HINT_MUST_NOT_LEAK"],
+                },
+                {
+                    "id": "SYN-Q-CUSTOM-HINT-03",
+                    "wid": "CUSTOM-BRING-MCQ",
+                    "family": "transitive_trap",
+                    "stem": "The autumn storm (    ) heavy rain to the coastal towns.",
+                    "ja": "秋の嵐は沿岸の町に大雨をもたらした。",
+                    "choices": ["brought", "brought about", "attended", "remained"],
+                    "answer": 0,
+                    "why": "bring A to B の過去形 brought を選ぶ。",
+                    "trap": "⚠️ bring about は別の意味",
+                    "level": "common",
+                },
+            ],
+        }
+        switch_tab(s.page, "loop")
+        with temp_json_file(custom_pack, "custom_hints_pack.json") as pack_path:
+            upload_ai_pack(s.page, pack_path)
+
+        s.page.evaluate(
+            """() => {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.cards['SYN-S1-05'] = {
+                    st: 'review', step: 2, iv: 2, ef: 2.3, fsrsS: 2.2, fsrsD: 5.0,
+                    reps: 2, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 2 * 86400000, due: today, dueTs: 0, note: ''
+                };
+                st.adaptiveApplied = true;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("[data-testid='pat-cloze-concrete']").wait_for(state="visible")
+
+        _custom_labels, custom_hints = _click_all_manual_hints(s.page, 3)
+        assert "独自ヒントA" in custom_hints[0], f"Expected '独自ヒントA' in hint 1, got {custom_hints[0]!r}"
+        assert "独自ヒントB" in custom_hints[1], f"Expected '独自ヒントB' in hint 2, got {custom_hints[1]!r}"
+        assert "独自ヒントC" in custom_hints[2], f"Expected '独自ヒントC' in hint 3, got {custom_hints[2]!r}"
+        joined_custom = "\n".join(custom_hints)
+        assert "[object Object]" not in joined_custom and "123" not in joined_custom, (
+            f"Non-string entries must be rejected by hint sanitization, got {custom_hints}"
+        )
+
+        # Cloze mode falling back to headword blank must NOT show prep-blank ext_cloze custom hints
+        s.page.evaluate(
+            """() => {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.customWords = [{
+                    id: 'CUSTOM-FAMILIAR-CLOZE', s: 1, n: 9615, w: 'familiar',
+                    ipa: '', pos: '形容詞', ph: 'be familiar with modern architecture（近代建築に詳しい）',
+                    m: 'よく知っている、詳しい', pt: [],
+                    rel: '', mk: '', dt: [], b: 'B9601-9650'
+                }];
+                st.cards['CUSTOM-FAMILIAR-CLOZE'] = {
+                    st: 'review', step: 2, iv: 2, ef: 2.3, fsrsS: 2.2, fsrsD: 5.0,
+                    reps: 2, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 2 * 86400000, due: today, dueTs: 0, ctxIdx: 1, note: ''
+                };
+                st.adaptiveApplied = true;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyCardArea .cloze-blank").wait_for(state="visible")
+        assert s.page.locator("[data-testid='pat-cloze-concrete']").count() == 0
+        assert "f____" in s.page.locator("#studyCardArea .cloze-blank").inner_text()
+        _cloze_labels, cloze_hints = _click_all_manual_hints(s.page, 4)
+        assert "PREP_ONLY_HINT_MUST_NOT_LEAK" not in "\n".join(cloze_hints), (
+            f"Headword-blank cloze fallback leaked prep-blank ext_cloze custom hints: {cloze_hints}"
+        )
+
+        # Irregular verb MCQ must not leak base headword ('bring') or inflected answer ('brought') in hints
+        s.page.evaluate(
+            """() => {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.customWords = [{
+                    id: 'CUSTOM-BRING-MCQ', s: 1, n: 9614, w: 'bring',
+                    ipa: '', pos: '動詞', ph: 'bring heavy rain（大雨をもたらす）',
+                    m: 'をもたらす', pt: ['bring A to B ＝ AをBにもたらす'],
+                    rel: '', mk: '', dt: [], b: 'B9601-9650'
+                }];
+                st.cards['CUSTOM-BRING-MCQ'] = {
+                    st: 'review', step: 3, iv: 8, ef: 2.3, fsrsS: 8.5, fsrsD: 5.0,
+                    reps: 3, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 8 * 86400000, due: today, dueTs: 0, note: ''
+                };
+                st.adaptiveApplied = true;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#studyMcqChoicesGrid").wait_for(state="visible")
+        _mcq_labels, mcq_hints = _click_all_manual_hints(s.page, 4)
+        bring_leak_rx = re.compile(r"(?<![A-Za-z])(?:bring|brought)(?![A-Za-z])", re.IGNORECASE)
+        for idx, txt in enumerate(mcq_hints, 1):
+            assert not bring_leak_rx.search(txt), (
+                f"Irregular verb MCQ hint {idx} leaked headword/answer ('bring'/'brought'): {txt!r}"
+            )
+        s.assert_no_errors()
+
+
