@@ -663,16 +663,23 @@ def test_T2_18_rapid_hook_typing_persists_final_value(env: TestEnv) -> None:
 
 
 def test_T2_19_progressive_auto_hints_across_study_and_pquiz(env: TestEnv) -> None:
-    """Study and Pattern SRS support 3-step hints with step-lock and auto-reveal timer."""
+    """Study and Pattern SRS enforce manual-only 3-step hints even if legacy localStorage had autoHint.enabled=true."""
     with env.new_session() as s:
         boot_with_synthetic(s.page, s.base_url)
 
-        # 1. Study tab: auto-hint defaults to OFF -> waiting 3.2s does NOT auto-reveal any hint
-        sel = s.page.locator("#studyAutoHintIntervalSel")
-        sel.wait_for(state="visible")
-        assert sel.input_value() == "off", (
-            f"Expected #studyAutoHintIntervalSel default to be 'off', got {sel.input_value()!r}"
+        # Inject legacy autoHint.enabled=true into localStorage and reload
+        s.page.evaluate(
+            """() => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                st.autoHint = { enabled: true, intervalSec: 3 };
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
         )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        # 1. Study tab: waiting 3.2s does NOT auto-reveal any hint; manual step-lock works
+        s.page.locator("[data-testid='manual-hint-note']").first.wait_for(state="visible")
         s.page.locator("#startSessionBtn").click()
         s.page.locator("#studyHintsHost button[data-hstep='1']").wait_for(state="visible")
         assert s.page.locator("#studyHintsHost button[data-hstep='2']").is_disabled()
@@ -680,43 +687,23 @@ def test_T2_19_progressive_auto_hints_across_study_and_pquiz(env: TestEnv) -> No
 
         s.page.wait_for_timeout(3200)
         assert s.page.locator("#studyHintsHost .step-hint-item").count() == 0, (
-            "Default auto-hint OFF must not auto-reveal any hint after 3.2s"
+            "Manual-only hints must not auto-reveal even when legacy localStorage had autoHint.enabled=true"
         )
 
-        # Return to standby, select "3" on #studyAutoHintIntervalSel, restart and verify auto-reveal
-        s.page.locator("#pauseStudyBtn").click()
-        s.page.locator("#studyAutoHintIntervalSel").wait_for(state="visible")
-        s.page.locator("#studyAutoHintIntervalSel").select_option("3")
-        s.page.locator("#startSessionBtn").click()
-        s.page.locator("#studyHintsHost button[data-hstep='1']").wait_for(state="visible")
+        s.page.locator("#studyHintsHost button[data-hstep='1']").click()
+        assert s.page.locator("#studyHintsHost .step-hint-item").count() == 1
+        assert not s.page.locator("#studyHintsHost button[data-hstep='2']").is_disabled()
 
-        # Wait ~3.4s for Hint 1 to auto-reveal
-        s.page.wait_for_timeout(3400)
-        assert s.page.locator("#studyHintsHost .step-hint-item").count() == 1, (
-            "Hint 1 should auto-reveal after 3s in Study tab when set to '3'"
-        )
-        assert not s.page.locator("#studyHintsHost button[data-hstep='2']").is_disabled(), (
-            "Hint 2 should unlock after Hint 1 auto-reveals"
-        )
-
-        # Reveal answer -> auto-hint must stop
-        s.page.locator("#revealBtn").click()
-        s.page.wait_for_timeout(3400)
-        assert s.page.locator("#studyHintsHost .step-hint-item").count() == 1, (
-            "Auto-hint must stop after answer is revealed"
-        )
-
-        # 2. Pattern SRS mode inside Study tab: set auto-hint OFF -> no auto-reveal, manual step-lock works
+        # 2. Pattern SRS mode inside Study tab: manual step-lock works, no auto-reveal
         if s.page.locator("#focusExitBtn").is_visible():
             s.page.locator("#focusExitBtn").click()
         switch_tab(s.page, "study")
         s.page.locator("#modeBar button[data-mode='pquiz']").click()
-        s.page.locator("#pqAutoHintIntervalSel").select_option("off")
         s.page.locator("#pqStartBtn").click()
         s.page.locator("#pqHintsHost button[data-hstep='1']").wait_for(state="visible")
-        s.page.wait_for_timeout(3400)
+        s.page.wait_for_timeout(3200)
         assert s.page.locator("#pqHintsHost .step-hint-item").count() == 0, (
-            "Auto-hint OFF must not auto-reveal hints"
+            "Manual-only hints must not auto-reveal in Pattern SRS"
         )
 
         s.page.locator("#pqHintsHost button[data-hstep='1']").click()

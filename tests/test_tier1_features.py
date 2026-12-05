@@ -1617,11 +1617,9 @@ def test_T1_52_phase1_learning_efficiency_improvements(env: TestEnv) -> None:
     with env.new_session() as s:
         boot_with_synthetic(s.page, s.base_url)
 
-        sel = s.page.locator("#studyAutoHintIntervalSel")
-        sel.wait_for(state="visible")
-        assert sel.input_value() == "off", f"Expected default auto-hint 'off', got {sel.input_value()!r}"
-        opts = sel.locator("option").evaluate_all("els => els.map(e => e.value)")
-        assert opts[0] == "off" and "12" in opts, f"Unexpected auto-hint selector options: {opts}"
+        note = s.page.locator("[data-testid='manual-hint-note']").first
+        note.wait_for(state="visible")
+        assert s.page.locator("#studyAutoHintIntervalSel").count() == 0, "Auto-hint dropdown should be removed"
 
         s.page.locator("#startSessionBtn").click()
         s.page.locator("#revealBtn").wait_for(state="visible")
@@ -2646,7 +2644,8 @@ def test_T1_54_phase3_learning_efficiency_improvements(env: TestEnv) -> None:
         select_loop_focus(s.page, "mcq")
         select_loop_size(s.page, 10)
         assert s.page.locator("#loopTimerChk").is_checked()
-        assert s.page.locator("#loopAutoHintIntervalSel").input_value() == "off"
+        assert s.page.locator("#loopAutoHintIntervalSel").count() == 0
+        s.page.locator("#tab-loop [data-testid='manual-hint-note']").wait_for(state="visible")
         start_loop_session(s.page)
 
         # Q1: Immediate WRONG without hint -> Hypercorrection banner + hyperError: true in latLog
@@ -2917,5 +2916,85 @@ def test_T1_54_phase3_learning_efficiency_improvements(env: TestEnv) -> None:
         s.page.locator("#startSessionBtn").click()
         s.page.locator("#revealBtn").wait_for(state="visible")
         assert "apologize" in s.page.locator("#studyCardArea .headword").inner_text().lower()
+        s.assert_no_errors()
+
+
+def test_T1_55_concrete_pat_cloze_and_recall_variations(env: TestEnv) -> None:
+    """Concrete sentence/phrase pat_cloze priority, abstract schema reveal, and typed recall variation tolerance."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # 1. Configure a verb with phrase + passive pattern ('be absorbed in A') at Lv.1 (reps=2, fsrsS=2.2)
+        s.page.evaluate(
+            """() => {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                st.customWords = [
+                    {
+                        id: 'CUSTOM-ABSORB', s: 1, n: 9601, w: 'absorb',
+                        ipa: '', pos: '動詞',
+                        ph: 'be absorbed in reading（読書に没頭している）',
+                        m: 'を吸収する；に没頭している',
+                        pt: ['be absorbed in A ＝ Aに没頭している', 'absorb A into B ＝ AをBに吸収する'],
+                        rel: '', mk: '', dt: [], b: 'B9601-9650'
+                    },
+                    {
+                        id: 'CUSTOM-NOPH', s: 1, n: 9602, w: 'rely',
+                        ipa: '', pos: '動詞', ph: '',
+                        m: '頼る',
+                        pt: ['rely on A ＝ Aに頼る'],
+                        rel: '', mk: '', dt: [], b: 'B9601-9650'
+                    }
+                ];
+                for (const wid of ['CUSTOM-ABSORB', 'CUSTOM-NOPH']) {
+                    st.cards[wid] = {
+                        st: 'review', step: 2, iv: 2, ef: 2.3, fsrsS: 2.2, fsrsD: 5.0,
+                        reps: 2, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                        lastReviewTs: Date.now() - 2 * 86400000, due: today, dueTs: 0, note: ''
+                    };
+                }
+                st.adaptiveApplied = true;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+
+        # First card: concrete phrase preposition cloze for 'absorb' -> 'be absorbed [ ____ ] reading'
+        concrete = s.page.locator("[data-testid='pat-cloze-concrete']")
+        concrete.wait_for(state="visible")
+        assert "absorbed" in concrete.inner_text()
+
+        # Type 'IN' (uppercase) -> exact match, and answer area shows abstract pattern schema
+        inp = s.page.locator("[data-testid='typed-recall-input']")
+        inp.fill("IN")
+        inp.press("Enter")
+        fb = s.page.locator("[data-testid='typed-recall-feedback']")
+        fb.wait_for(state="visible")
+        assert fb.get_attribute("data-status") == "exact"
+        assert "正解の型" in s.page.locator("#answerArea").inner_text()
+
+        # Timer pacing: even after 3s on pat_cloze, Easy/Good is recommended (not Hard)
+        assert "recommended" not in (s.page.locator("#gradeTri").get_attribute("class") or "").split()
+
+        # Advance to second card (no phrase -> abstract pat_cloze fallback for 'rely')
+        s.page.locator("#gradeOk").click()
+        s.page.locator("#revealBtn").wait_for(state="visible")
+        assert s.page.locator("[data-testid='pat-cloze-concrete']").count() == 0
+
+        # Full-width + placeholder variation: 'ｏｎ　Ｏ' should match 'rely on A'
+        inp2 = s.page.locator("[data-testid='typed-recall-input']")
+        inp2.fill("ｏｎ　Ｏ")
+        inp2.press("Enter")
+        fb2 = s.page.locator("[data-testid='typed-recall-feedback']")
+        fb2.wait_for(state="visible")
+        assert fb2.get_attribute("data-status") == "exact"
         s.assert_no_errors()
 

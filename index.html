@@ -1836,13 +1836,7 @@ const EMBEDDED_BUNDLE = null;
     if (!s.userHooks || typeof s.userHooks !== "object" || Array.isArray(s.userHooks)) s.userHooks = {};
     if (!s.latLog || typeof s.latLog !== "object" || Array.isArray(s.latLog)) s.latLog = {};
     if (!s.errTags || typeof s.errTags !== "object" || Array.isArray(s.errTags)) s.errTags = {};
-    if (!s.autoHint || typeof s.autoHint !== "object" || Array.isArray(s.autoHint)) {
-      s.autoHint = { enabled: false, intervalSec: 5 };
-    } else {
-      s.autoHint.enabled = typeof s.autoHint.enabled === "boolean" ? s.autoHint.enabled : false;
-      const iv = Number(s.autoHint.intervalSec);
-      s.autoHint.intervalSec = (iv >= 1 && iv <= 30) ? iv : 5;
-    }
+    s.autoHint = { enabled: false, intervalSec: 0 };
     const defTh = DEFAULT_LAT_THRESHOLDS;
     if (!s.latThresholds || typeof s.latThresholds !== "object") {
       s.latThresholds = JSON.parse(JSON.stringify(defTh));
@@ -2255,18 +2249,20 @@ const EMBEDDED_BUNDLE = null;
     return tied[Math.floor(Math.random() * tied.length)];
   }
 
-  function getStudyTargetTimeSec(cardMode) {
+  function getStudyTargetTimeSec(cardMode, opts = {}) {
+    const typingBonusSec = opts && opts.typed ? 4.0 : 0;
     if (cardMode === "en2jp" || cardMode === "en2ja" || cardMode === "recognition") {
       const fastMs = getLatThresholds("en2ja").fast || 2000;
       return Math.max(1.5, +((fastMs / 1000) / 0.8).toFixed(2)); // default 2.5s -> Easy <=2.0s, Good <=3.75s
     }
-    if (cardMode === "pat_cloze" || cardMode === "cloze") return 5.0;
+    if (cardMode === "pat_cloze") return 10.0 + typingBonusSec;
+    if (cardMode === "cloze") return 8.0 + typingBonusSec;
     if (cardMode === "mcq" || cardMode === "multiple_choice") {
       const passMs = getLatThresholds("mcq").pass || 8000;
       return Math.max(4.0, +(passMs / 1000).toFixed(2)); // default 8.0s
     }
-    if (cardMode === "free_recall" || cardMode === "ja2en") return 8.0;
-    return 5.0;
+    if (cardMode === "free_recall" || cardMode === "ja2en") return 12.0 + typingBonusSec;
+    return 8.0 + typingBonusSec;
   }
 
   function recommendFsrsRating(isCorrect, responseTimeSec, targetTimeSec = 2.5, hintsUsed = 0) {
@@ -2649,6 +2645,95 @@ const EMBEDDED_BUNDLE = null;
     return { ...variants[idx], idx, total: variants.length };
   }
 
+  function buildConcretePatCloze(w, c, offset = 0) {
+    if (!w) return null;
+    const variants = getContextVariantsForWord(w);
+    if (!variants.length) return null;
+    const wLow = String(w.w || "").trim().toLowerCase();
+    const wStem = wLow.length > 4 ? wLow.slice(0, wLow.length - 1) : wLow;
+    const escRx = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    // Priority 1: ext_cloze with preposition/grammar blank (fillText !== headword)
+    const extPreps = variants.filter(v => {
+      if (v.source !== "ext_cloze" || !v.maskedEn || !v.fillText) return false;
+      const ft = v.fillText.trim().toLowerCase();
+      return ft && ft !== wLow && /\(\s{2,}\)|_{3,}/.test(v.maskedEn);
+    });
+    if (extPreps.length) {
+      const idx = ((Number(c?.ctxIdx || 0) + Number(offset || 0)) % extPreps.length + extPreps.length) % extPreps.length;
+      const v = extPreps[idx];
+      return {
+        kind: "prep",
+        source: v.source,
+        promptHtml: esc(v.maskedEn).replace(/\(\s{2,}\)|_{3,}/g, '<span class="cloze-blank">[ ____ ]</span>'),
+        answeredHtml: esc(v.maskedEn).replace(/\(\s{2,}\)|_{3,}/g, `<span class="cloze-blank" style="background:var(--ok-bg); color:var(--ok-fg); border-color:var(--ok-fg);">${esc(v.fillText)}</span>`),
+        ja: v.ja || w.m || "",
+        answers: [v.fillText],
+        expectedDisplay: v.fillText
+      };
+    }
+
+    // Priority 2: base / ai_review phrase containing a pattern-derived preposition after the headword
+    const ptBlob = (w.pt || []).join(" ").toLowerCase();
+    const prepCandidates = ["into", "from", "with", "against", "about", "for", "as", "of", "to", "in", "on", "upon", "at", "by"]
+      .filter(p => new RegExp(`\\b${p}\\b`, "i").test(ptBlob));
+    const phraseVars = variants.filter(v => v.source === "base" || v.source === "ai_review");
+    for (const v of phraseVars) {
+      const en = String(v.en || "").trim();
+      if (!en || !prepCandidates.length) continue;
+      const headRx = wStem ? new RegExp(`\\b${escRx(wStem)}[a-z]*\\b`, "i") : null;
+      const headM = headRx ? headRx.exec(en) : null;
+      const searchFrom = headM ? (headM.index + headM[0].length) : 0;
+      const tail = en.slice(searchFrom);
+      for (const prep of prepCandidates) {
+        const pRx = new RegExp(`\\b(${escRx(prep)})\\b`, "i");
+        const pm = pRx.exec(tail);
+        if (pm) {
+          const absIdx = searchFrom + pm.index;
+          const before = en.slice(0, absIdx);
+          const matched = en.slice(absIdx, absIdx + pm[0].length);
+          const after = en.slice(absIdx + pm[0].length);
+          return {
+            kind: "prep",
+            source: v.source,
+            promptHtml: `${esc(before)}<span class="cloze-blank">[ ____ ]</span>${esc(after)}`,
+            answeredHtml: `${esc(before)}<span class="cloze-blank" style="background:var(--ok-bg); color:var(--ok-fg); border-color:var(--ok-fg);">${esc(matched)}</span>${esc(after)}`,
+            ja: v.ja || w.m || "",
+            answers: [matched],
+            expectedDisplay: matched
+          };
+        }
+      }
+    }
+
+    // Priority 3: concrete phrase/example masking the headword itself (e.g. a____ a lot of water)
+    const wordVars = variants.filter(v => v.source === "base" || v.source === "ext_cloze" || v.source === "ai_review");
+    if (wStem) {
+      const wordRx = new RegExp(`\\b(${escRx(wStem)}[a-zA-Z]*)\\b`, "i");
+      for (const v of wordVars) {
+        const en = String(v.en || "").trim();
+        const wm = wordRx.exec(en);
+        if (wm) {
+          const matched = wm[1];
+          const before = en.slice(0, wm.index);
+          const after = en.slice(wm.index + matched.length);
+          const blankHint = `${esc(matched[0] || w.w[0] || "")}____`;
+          return {
+            kind: "word",
+            source: v.source,
+            promptHtml: `${esc(before)}<span class="cloze-blank">${blankHint}</span>${esc(after)}`,
+            answeredHtml: `${esc(before)}<span class="cloze-blank" style="background:var(--ok-bg); color:var(--ok-fg); border-color:var(--ok-fg);">${esc(matched)}</span>${esc(after)}`,
+            ja: v.ja || w.m || "",
+            answers: [matched, w.w].filter(Boolean),
+            expectedDisplay: matched
+          };
+        }
+      }
+    }
+
+    return null;
+  }
+
   function renderContextBoxHtml(ctxVariant, w, audioBtnId = "audioPhraseBtn") {
     if (!ctxVariant && (!w || !w.ph)) return "";
     const label = ctxVariant ? ctxVariant.label : "MINIMAL PHRASE";
@@ -2829,8 +2914,12 @@ const EMBEDDED_BUNDLE = null;
   const KEY_PAT_PARTICLES = ["to", "with", "of", "from", "as", "for", "about", "into", "on", "in", "at", "against", "ing", "that"];
   function normalizeRecallText(str) {
     return String(str || "")
+      .normalize("NFKC")
       .replace(/\u3000/g, " ")
+      .replace(/[～〜…]+/g, "~")
+      .replace(/\.{3,}/g, "~")
       .toLowerCase()
+      .replace(/\s*([/+])\s*/g, " $1 ")
       .replace(/\s+/g, " ")
       .trim()
       .replace(/^[.,!?;:'"「」『』、。]+|[.,!?;:'"「」『』、。]+$/g, "")
@@ -2839,10 +2928,33 @@ const EMBEDDED_BUNDLE = null;
   }
   function canonRecallPat(normStr) {
     return String(normStr || "")
-      .replace(/\bto\s+v\b/g, "to do")
-      .replace(/(?:\bv|~)ing\b/g, "__ing__")
+      .replace(/\bto\s*\+\s*(?:v|do|inf)\b/g, "to do")
+      .replace(/\bto\s+(?:v|inf)\b/g, "to do")
+      .replace(/(?:\bv|~|-|\bdoing\b|\bv-?)ing\b/g, "__ing__")
+      .replace(/\bdoing\b/g, "__ing__")
+      .replace(/\bs\s*\+\s*v\b/g, "sv")
       .replace(/\s+/g, " ")
       .trim();
+  }
+  function expandOptionalParens(normStr) {
+    const s = String(normStr || "").trim();
+    if (!s || !/\([^)]+\)/.test(s)) return [s];
+    const withContent = s.replace(/\(([^)]+)\)/g, "$1").replace(/\s+/g, " ").trim();
+    const withoutContent = s.replace(/\([^)]+\)/g, "").replace(/\s+/g, " ").trim();
+    return Array.from(new Set([withContent, withoutContent].filter(Boolean)));
+  }
+  function canonRecallSlots(canonStr) {
+    const tokens = String(canonStr || "").split(/\s+/).filter(Boolean);
+    const slotMap = new Map();
+    let nextIdx = 1;
+    const isSlotTok = (t) => /^(?:a|o|b|c|sb|sth|someone|something|one|oneself|人|物|モノ|事|コト)$/.test(t);
+    return tokens.map(t => {
+      if (isSlotTok(t)) {
+        if (!slotMap.has(t)) slotMap.set(t, `__s${nextIdx++}__`);
+        return slotMap.get(t);
+      }
+      return t;
+    }).join(" ");
   }
   function levenshteinDist(a, b) {
     const s = String(a || ""), t = String(b || "");
@@ -2862,10 +2974,11 @@ const EMBEDDED_BUNDLE = null;
     }
     return dp[n];
   }
-  function evaluateTypedRecall(rawInput, w, cardMode) {
+  function evaluateTypedRecall(rawInput, w, cardMode, concreteCloze = null) {
     if (!rawInput || !rawInput.trim() || !w) return null;
     const normInput = normalizeRecallText(rawInput);
     const canonInput = canonRecallPat(normInput);
+    const slotInput = canonRecallSlots(canonInput);
     const normWord = normalizeRecallText(w.w);
     const skels = extractVerbSkeletons(w);
     const primaryPat = getPrimaryVerbPattern(w);
@@ -2889,31 +3002,77 @@ const EMBEDDED_BUNDLE = null;
     const allPatSources = [...displaySkels, ...rawLhsList];
     const normFullSkels = [];
     const canonFullSkels = [];
+    const slotFullSkels = [];
     for (const s of allPatSources) {
-      const ns = normalizeRecallText(s);
-      if (!ns) continue;
-      if (!normFullSkels.includes(ns)) normFullSkels.push(ns);
-      const cs = canonRecallPat(ns);
-      if (cs && !canonFullSkels.includes(cs)) canonFullSkels.push(cs);
+      for (const exp of expandOptionalParens(normalizeRecallText(s))) {
+        if (!exp) continue;
+        if (!normFullSkels.includes(exp)) normFullSkels.push(exp);
+        const cs = canonRecallPat(exp);
+        if (cs && !canonFullSkels.includes(cs)) canonFullSkels.push(cs);
+        const ss = canonRecallSlots(cs);
+        if (ss && !slotFullSkels.includes(ss)) slotFullSkels.push(ss);
+      }
     }
-    const expectedDisplay = cardMode === "pat_cloze"
-      ? (displaySkels[0] || w.w)
-      : (skels.length ? skels.join(" / ") : w.w);
+    const expectedDisplay = (cardMode === "pat_cloze" && concreteCloze && concreteCloze.expectedDisplay)
+      ? concreteCloze.expectedDisplay
+      : (cardMode === "pat_cloze"
+        ? (displaySkels[0] || w.w)
+        : (skels.length ? skels.join(" / ") : w.w));
 
     if (!normInput) {
       return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
     }
 
+    if (cardMode === "pat_cloze" && concreteCloze && Array.isArray(concreteCloze.answers) && concreteCloze.answers.length) {
+      const ansNorms = concreteCloze.answers.map(a => normalizeRecallText(a)).filter(Boolean);
+      const ansCanons = ansNorms.map(a => canonRecallPat(a));
+      if (ansNorms.includes(normInput) || ansCanons.includes(canonInput)) {
+        return { status: "exact", label: "✅ 完全一致！", input: rawInput.trim(), expected: expectedDisplay };
+      }
+      if (normInput.length >= 4 && ansNorms.some(a => a.length >= 4 && levenshteinDist(normInput, a) === 1)) {
+        return { status: "close", label: "🟠 惜しい（1文字ズレ）", input: rawInput.trim(), expected: expectedDisplay };
+      }
+      return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
+    }
+
     if (cardMode === "pat_cloze") {
       const trailingCanon = [];
+      const trailingSlot = [];
+      const wordStem = normWord && normWord.length > 4 ? normWord.slice(0, normWord.length - 1) : normWord;
+      const escRx = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const inflectRx = wordStem ? new RegExp(`^(?:(?:be|get|become)\\s+)?${escRx(wordStem)}[a-z]*\\s+`, "i") : null;
+      const passiveTailRx = wordStem ? new RegExp(`^${escRx(wordStem)}[a-z]*\\s+`, "i") : null;
       for (const ns of normFullSkels) {
+        const tails = [];
         if (normWord && ns.startsWith(normWord + " ")) {
-          const tail = canonRecallPat(ns.slice(normWord.length).trim());
-          if (tail && !trailingCanon.includes(tail)) trailingCanon.push(tail);
+          tails.push(ns.slice(normWord.length).trim());
+        } else if (inflectRx && inflectRx.test(ns)) {
+          tails.push(ns.replace(inflectRx, "").trim());
+          const noBe = ns.replace(/^(?:be|get|become)\s+/i, "").trim();
+          if (noBe && noBe !== ns) tails.push(noBe);
+          if (passiveTailRx && passiveTailRx.test(noBe)) {
+            tails.push(noBe.replace(passiveTailRx, "").trim());
+          }
+        }
+        for (const t of tails) {
+          const ct = canonRecallPat(t);
+          if (ct && !trailingCanon.includes(ct)) trailingCanon.push(ct);
+          const st = canonRecallSlots(ct);
+          if (st && !trailingSlot.includes(st)) trailingSlot.push(st);
         }
       }
-      if (canonFullSkels.includes(canonInput) || trailingCanon.includes(canonInput)) {
+      const inputParts = normInput.split(/\s*[\/,]\s*/).map(p => p.trim()).filter(Boolean);
+      const isAnyPartExact = (parts) => parts.some(p => {
+        const cp = canonRecallPat(p);
+        const sp = canonRecallSlots(cp);
+        return canonFullSkels.includes(cp) || trailingCanon.includes(cp) || slotFullSkels.includes(sp) || trailingSlot.includes(sp);
+      });
+      if (isAnyPartExact(inputParts.length ? inputParts : [normInput])) {
         return { status: "exact", label: "✅ 型完全一致！", input: rawInput.trim(), expected: expectedDisplay };
+      }
+      const allCandCanons = [...canonFullSkels, ...trailingCanon];
+      if (canonInput.length >= 4 && allCandCanons.some(c => c.length >= 4 && levenshteinDist(canonInput, c) === 1)) {
+        return { status: "close", label: "🟠 惜しい（1文字ズレ）", input: rawInput.trim(), expected: expectedDisplay };
       }
       const targetBlob = normFullSkels.join(" ");
       const hasParticle = (txt, p) => {
@@ -2928,12 +3087,16 @@ const EMBEDDED_BUNDLE = null;
     }
 
     const skelCanons = [];
+    const skelSlots = [];
     for (const s of [...skels, ...rawLhsList]) {
-      const ns = normalizeRecallText(s);
-      const cs = canonRecallPat(ns);
-      if (cs && !skelCanons.includes(cs)) skelCanons.push(cs);
+      for (const exp of expandOptionalParens(normalizeRecallText(s))) {
+        const cs = canonRecallPat(exp);
+        if (cs && !skelCanons.includes(cs)) skelCanons.push(cs);
+        const ss = canonRecallSlots(cs);
+        if (ss && !skelSlots.includes(ss)) skelSlots.push(ss);
+      }
     }
-    if (skelCanons.includes(canonInput)) {
+    if (skelCanons.includes(canonInput) || skelSlots.includes(slotInput)) {
       return { status: "exact", label: "✅ 完全一致！", input: rawInput.trim(), expected: expectedDisplay };
     }
     if (normWord && normInput === normWord) {
@@ -2958,17 +3121,23 @@ const EMBEDDED_BUNDLE = null;
   }
 
   // --- Flashcard Renderer ---
-  let cardRevealed = false, hintUsed = false, studyHintStep = 0, cardStartTs = 0, cardLatencyMs = 0, latencyRaf = null;
+  let cardRevealed = false, hintUsed = false, studyHintStep = 0, cardStartTs = 0, cardLatencyMs = 0, latencyRaf = null, activeConcretePatCloze = null;
   function stopLatency() { if (latencyRaf) cancelAnimationFrame(latencyRaf); latencyRaf = null; stopActiveAutoHint(); }
+  function isStudyTypingActive() {
+    const inp = document.getElementById("studyRecallInput");
+    if (!inp) return false;
+    return Boolean((inp.value && inp.value.trim().length > 0) || document.activeElement === inp);
+  }
   function startLatency() {
     stopLatency(); cardStartTs = performance.now(); cardLatencyMs = 0;
     if (!timerEnabled) return;
-    const targetSec = getStudyTargetTimeSec(sessionQueue[sessionIndex]?.cardMode || "en2jp");
-    const greenMs = targetSec * 0.8 * 1000;
-    const redMs = targetSec * 1.5 * 1000;
+    const cardMode = sessionQueue[sessionIndex]?.cardMode || "en2jp";
     const tick = () => {
       if (cardRevealed || !sessionStarted) return;
       cardLatencyMs = clampLatencyMs(performance.now() - cardStartTs);
+      const targetSec = getStudyTargetTimeSec(cardMode, { typed: isStudyTypingActive() });
+      const greenMs = targetSec * 0.8 * 1000;
+      const redMs = targetSec * 1.5 * 1000;
       const fill = document.getElementById("latencyFill"), ro = document.getElementById("latencyReadout");
       if (fill && ro) {
         fill.style.width = Math.min(100, (cardLatencyMs / redMs) * 100) + "%";
@@ -3168,7 +3337,7 @@ const EMBEDDED_BUNDLE = null;
         </p>
         <div class="standby-opts">
           <label class="standby-opt-row">
-            <input type="checkbox" id="timerToggleChk" ${timerEnabled ? "checked" : ""} /> <span>2秒レスポンス計測を表示</span>
+            <input type="checkbox" id="timerToggleChk" ${timerEnabled ? "checked" : ""} /> <span>応答スピード計測バーを表示</span>
           </label>
           <label class="standby-opt-row">
             <input type="checkbox" id="quizOnlyModeChk" ${state.quizOnlyMode ? "checked" : ""} /> <span>🎯 問題だけ表示（詳細を折りたたむ）</span>
@@ -3512,12 +3681,24 @@ const EMBEDDED_BUNDLE = null;
       }
       frontHtml = `<div class="cloze-prompt">${maskedHtml}</div><div class="muted" style="font-size:14px;">${esc(jpText)}</div>`;
     } else if (qItem.cardMode === "pat_cloze") {
-      const jaGuide = jaPatPrompts.length ? jaPatPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ") : esc(w.m);
-      frontHtml = `
-        <div class="headword pattern-headword">${esc(w.w)} <span class="cloze-blank">[ ____ ]</span></div>
-        <div class="muted" style="font-size:15px; font-weight:700; margin-top:4px;">${jaGuide}</div>
-        <div class="muted" style="font-size:12px; margin-top:4px;">📐 後ろの型（前置詞・to do / ~ing・他動詞 O）を答えよう</div>`;
+      activeConcretePatCloze = buildConcretePatCloze(w, c, studyCtxOffset);
+      if (activeConcretePatCloze) {
+        const guideTxt = activeConcretePatCloze.kind === "prep"
+          ? "📐 空欄に入る前置詞・語法を答えよう（解答で型を確認）"
+          : "📐 文脈に合う英単語を答えよう（解答で型を確認）";
+        frontHtml = `
+          <div class="cloze-prompt" data-testid="pat-cloze-concrete">${activeConcretePatCloze.promptHtml}</div>
+          <div class="muted" style="font-size:14px; font-weight:600; margin-top:4px;">${esc(activeConcretePatCloze.ja)}</div>
+          <div class="muted" style="font-size:12px; margin-top:4px;">${guideTxt}</div>`;
+      } else {
+        const jaGuide = jaPatPrompts.length ? jaPatPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ") : esc(w.m);
+        frontHtml = `
+          <div class="headword pattern-headword">${esc(w.w)} <span class="cloze-blank">[ ____ ]</span></div>
+          <div class="muted" style="font-size:15px; font-weight:700; margin-top:4px;">${jaGuide}</div>
+          <div class="muted" style="font-size:12px; margin-top:4px;">📐 後ろの型（前置詞・to do / ~ing・他動詞 O）を答えよう</div>`;
+      }
     } else if (qItem.cardMode === "free_recall") {
+      activeConcretePatCloze = null;
       const hasVerbPat = isVerbWord(w) && (skels.length > 0 || hasPat);
       frontHtml = `
         <div style="font-size:clamp(22px, 3.8vw, 30px); font-weight:800; line-height:1.42; margin:6px auto; max-width:640px;">${esc(w.m)}</div>
@@ -3527,6 +3708,7 @@ const EMBEDDED_BUNDLE = null;
         </div>
         ${jaPatPrompts.length ? `<div class="ja-pat-prompt">🎯 型の日本語：${jaPatPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ")}</div>` : ""}`;
     } else {
+      activeConcretePatCloze = null;
       const primaryPat = getPrimaryVerbPattern(w);
       frontHtml = `
         <div class="headword${primaryPat ? " pattern-headword" : ""}">${esc(primaryPat || w.w)}</div>
@@ -3537,9 +3719,16 @@ const EMBEDDED_BUNDLE = null;
     }
 
     const showTypedInput = qItem.cardMode === "free_recall" || qItem.cardMode === "pat_cloze";
+    const typedPlaceholder = qItem.cardMode === "pat_cloze"
+      ? (activeConcretePatCloze
+        ? (activeConcretePatCloze.kind === "prep"
+          ? "前置詞・語法を入力（例: in / with / to ／ 空欄で心内想起）"
+          : "英単語を入力（空欄で心内想起もOK）")
+        : "型を入力（例: A with B / to do ／ 空欄で心内想起）")
+      : "英単語や型を入力（任意・空欄でも開示可）";
     const typedInputHtml = showTypedInput ? `
       <div class="typed-recall-wrap">
-        <input id="studyRecallInput" class="typed-recall-input" data-testid="typed-recall-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${qItem.cardMode === "pat_cloze" ? "型を入力（例: A with B / to do ／ 空欄で心内想起）" : "英単語や型を入力（任意・空欄でも開示可）"}" />
+        <input id="studyRecallInput" class="typed-recall-input" data-testid="typed-recall-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${typedPlaceholder}" />
         <div class="typed-recall-hint">⌨️ 任意入力：タイプして Enter で自動照合（空欄のまま Space/クリックで開示もOK）</div>
       </div>` : "";
 
@@ -3655,7 +3844,7 @@ const EMBEDDED_BUNDLE = null;
     let typedRes = null;
     if (studyInp) {
       studyInp.disabled = true;
-      typedRes = w ? evaluateTypedRecall(studyInp.value, w, qItem?.cardMode) : null;
+      typedRes = w ? evaluateTypedRecall(studyInp.value, w, qItem?.cardMode, activeConcretePatCloze) : null;
       const tfb = document.getElementById("studyTypedFeedback");
       if (tfb) tfb.innerHTML = renderTypedRecallFeedbackHtml(typedRes);
     }
@@ -3691,7 +3880,8 @@ const EMBEDDED_BUNDLE = null;
       return;
     }
     if (!timerEnabled && !hintUsed) return;
-    const rec = recommendFsrsRating(true, cardLatencyMs / 1000, getStudyTargetTimeSec(qItem?.cardMode || "en2jp"), studyHintStep);
+    const wasTyped = Boolean(studyInp && studyInp.value && studyInp.value.trim());
+    const rec = recommendFsrsRating(true, cardLatencyMs / 1000, getStudyTargetTimeSec(qItem?.cardMode || "en2jp", { typed: wasTyped }), studyHintStep);
     if (rec === "tri") {
       document.getElementById("gradeTri")?.classList.add("recommended");
       const r = document.getElementById("recTri"); if (r) { r.style.display = "inline"; r.textContent = hintUsed ? `ヒント${studyHintStep}使用・推奨` : `${(cardLatencyMs/1000).toFixed(1)}秒・推奨`; }
@@ -4678,13 +4868,16 @@ const EMBEDDED_BUNDLE = null;
   function startPqTimer() {
     stopPqTimer(); pqStartTs = performance.now(); pqLatMs = 0;
     if (!pqTimerOn) return;
+    const targetSec = getStudyTargetTimeSec("pat_cloze");
+    const greenMs = targetSec * 0.8 * 1000;
+    const redMs = targetSec * 1.5 * 1000;
     const tick = () => {
       if (pqRevealed || !pqStarted) return;
       pqLatMs = clampLatencyMs(performance.now() - pqStartTs);
       const f = document.getElementById("pqLatFill"), r = document.getElementById("pqLatTxt");
       if (f && r) {
-        f.style.width = Math.min(100, (pqLatMs/4000)*100) + "%";
-        f.style.background = pqLatMs <= 2000 ? "var(--ok-fg)" : pqLatMs <= 4000 ? "var(--tri-fg)" : "var(--x-fg)";
+        f.style.width = Math.min(100, (pqLatMs / redMs) * 100) + "%";
+        f.style.background = pqLatMs <= greenMs ? "var(--ok-fg)" : pqLatMs <= redMs ? "var(--tri-fg)" : "var(--x-fg)";
         r.textContent = (pqLatMs/1000).toFixed(1) + "s";
       }
       pqRaf = requestAnimationFrame(tick);
@@ -5523,42 +5716,17 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function getAutoHintCfg() {
-    if (state && state.autoHint) return state.autoHint;
-    return { enabled: false, intervalSec: 5 };
+    return { enabled: false, intervalSec: 0 };
   }
 
   function renderAutoHintControlHtml(idPrefix = "autoHint") {
-    const cfg = getAutoHintCfg();
-    const val = cfg.enabled ? String(cfg.intervalSec || 5) : "off";
-    return `<label class="auto-hint-ctrl">
-      <span>💡 自動ヒント:</span>
-      <select id="${idPrefix}IntervalSel" data-autohint-sel="1">
-        <option value="off" ${val === "off" ? "selected" : ""}>OFF（手動のみ・推奨）</option>
-        <option value="3" ${val === "3" ? "selected" : ""}>3秒ごと</option>
-        <option value="5" ${val === "5" ? "selected" : ""}>5秒ごと</option>
-        <option value="8" ${val === "8" ? "selected" : ""}>8秒ごと</option>
-        <option value="12" ${val === "12" ? "selected" : ""}>12秒ごと</option>
-      </select>
-    </label>`;
+    return `<div class="auto-hint-ctrl" data-testid="manual-hint-note">
+      <span>💡 ヒント: 手動表示（ボタン / Hキーで1段階ずつ）</span>
+    </div>`;
   }
 
   function bindAutoHintControl(rootEl = document) {
-    rootEl.querySelectorAll("[data-autohint-sel]").forEach(sel => {
-      sel.addEventListener("change", e => {
-        const v = e.target.value;
-        if (!state.autoHint) state.autoHint = { enabled: false, intervalSec: 5 };
-        if (v === "off") {
-          state.autoHint.enabled = false;
-        } else {
-          state.autoHint.enabled = true;
-          state.autoHint.intervalSec = Number(v) || 5;
-        }
-        document.querySelectorAll("[data-autohint-sel]").forEach(other => {
-          if (other !== e.target) other.value = v;
-        });
-        saveState();
-      });
-    });
+    if (state) state.autoHint = { enabled: false, intervalSec: 0 };
   }
 
   let activeAutoHintCtrl = null;
@@ -5570,30 +5738,17 @@ const EMBEDDED_BUNDLE = null;
   }
 
   function createProgressiveHintController({ hostId, hints, getStep, setStep, isBlocked, onStepChange }) {
-    let timerId = null;
-    let stepStartTs = performance.now();
     const maxStep = hints.length;
 
-    const stop = () => {
-      if (timerId) {
-        clearInterval(timerId);
-        timerId = null;
-      }
-      const statusEl = document.querySelector(`#${hostId} .auto-hint-status`);
-      if (statusEl) statusEl.style.display = "none";
-    };
+    const stop = () => {};
 
     const render = () => {
       const host = document.getElementById(hostId);
       if (!host) return;
       const step = getStep();
-      const cfg = getAutoHintCfg();
-      const remainSec = cfg.enabled && step < maxStep
-        ? Math.max(1, Math.ceil((cfg.intervalSec * 1000 - (performance.now() - stepStartTs)) / 1000))
-        : 0;
       host.innerHTML = renderStepHintsSectionHtml(hints, step, {
-        autoEnabled: cfg.enabled && !isBlocked(),
-        remainSec
+        autoEnabled: false,
+        remainSec: 0
       });
       host.querySelectorAll("[data-hstep]").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -5608,10 +5763,8 @@ const EMBEDDED_BUNDLE = null;
     const advanceTo = (nextStep) => {
       if (isBlocked() || nextStep > maxStep) return;
       setStep(nextStep);
-      stepStartTs = performance.now();
       if (typeof onStepChange === "function") onStepChange(nextStep);
       render();
-      if (nextStep >= maxStep) stop();
     };
 
     const advanceNext = () => {
@@ -5621,26 +5774,7 @@ const EMBEDDED_BUNDLE = null;
     };
 
     const start = () => {
-      stop();
-      stepStartTs = performance.now();
       render();
-      const cfg = getAutoHintCfg();
-      if (!cfg.enabled || isBlocked() || getStep() >= maxStep) return;
-      timerId = setInterval(() => {
-        if (document.hidden || isBlocked()) return;
-        const cur = getStep();
-        if (cur >= maxStep) { stop(); return; }
-        const elapsed = performance.now() - stepStartTs;
-        if (elapsed >= cfg.intervalSec * 1000) {
-          advanceTo(cur + 1);
-        } else {
-          const remainEl = document.querySelector(`#${hostId} .auto-hint-remain`);
-          if (remainEl) {
-            const rem = Math.max(1, Math.ceil((cfg.intervalSec * 1000 - elapsed) / 1000));
-            remainEl.textContent = String(rem);
-          }
-        }
-      }, 250);
     };
 
     return { start, stop, render, advanceNext };
