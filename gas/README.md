@@ -101,6 +101,16 @@ npm run setup -- <YOUR_SCRIPT_ID> --pull
 
 ---
 
+## 🤖 GitHub Actions 自動デプロイ設定（推奨）
+
+`.github/workflows/deploy-gas.yml` により、`gas/src/**` を `main` に push するだけで **URLを変えずに** GAS 本番へ自動再デプロイされます。初回のみ GitHub リポジトリの **Settings → Secrets and variables → Actions** に以下3つを登録してください：
+
+1. `CLASP_RC_JSON`: ローカルで `cd gas && npm run login` 実行後に生成される `~/.clasprc.json` の中身（JSON 全文）
+2. `GAS_SCRIPT_ID`: GAS エディタ → プロジェクトの設定 → スクリプト ID
+3. `GAS_DEPLOYMENT_ID`: 本番デプロイ ID（`AKfycb...`。`npm run deployments` で確認）
+
+---
+
 ## セキュリティ上の注意
 
 - `.clasp.json`（個人スクリプト ID）、`.clasprc.json`（OAuth 認証トークン）、`.env`（デプロイ ID 等）はルート `.gitignore` で除外されています。絶対に Git へコミットしないでください。

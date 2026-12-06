@@ -3478,4 +3478,105 @@ def test_T1_57_learning_anomaly_monitor_hints_latency_accuracy(env: TestEnv) -> 
         s.assert_no_errors()
 
 
+def test_T1_58_statistical_monitor_daily_notes_and_drive_sync(env: TestEnv) -> None:
+    """Verify 2-proportion z-test on review cards, daily new/review split, hint graduation rate, qualitative notes persistence, and GAS Drive sync payload."""
+    with env.new_session() as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # Mock GAS sync endpoint to capture POST body
+        captured_posts = []
+
+        def _handle_gas(route):
+            req = route.request
+            if req.method == "POST":
+                try:
+                    captured_posts.append(json.loads(req.post_data or "{}"))
+                except Exception:
+                    captured_posts.append({})
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "updatedAt": "2026-12-05T12:00:00Z"}))
+            else:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
+
+        s.page.route("https://script.google.com/macros/s/mock-monitor-sync/exec*", _handle_gas)
+
+        # Configure sync + seed baseline review accuracy drop (15/15 -> 3/15, p < 0.05) + hint graduation
+        s.page.evaluate(
+            """() => {
+                localStorage.setItem('systan_sync_cfg_v1', JSON.stringify({
+                    enabled: true,
+                    url: 'https://script.google.com/macros/s/mock-monitor-sync/exec',
+                    key: 'test-key'
+                }));
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                const wids = Object.keys(st.cards);
+                const now = Date.now();
+                const d = new Date();
+                const today = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+                st.monitorDaily = {
+                    '2026-11-26': {
+                        appVer: 'v16', total: 10, ok: 10, hintFreeTotal: 10, hintFreeOk: 10,
+                        hintGradDenom: 2, hintGradNum: 2, confused: 0,
+                        byCardType: { new: { n: 0, ok: 0 }, review: { n: 10, ok: 10 } },
+                        byFmt: { en2ja: { n: 10, ok: 10, hints: 0, msSamples: [1400, 1500] } }
+                    },
+                    '2026-11-27': {
+                        appVer: 'v16', total: 5, ok: 5, hintFreeTotal: 5, hintFreeOk: 5,
+                        hintGradDenom: 2, hintGradNum: 1, confused: 0,
+                        byCardType: { new: { n: 0, ok: 0 }, review: { n: 5, ok: 5 } },
+                        byFmt: { en2ja: { n: 5, ok: 5, hints: 0, msSamples: [1500, 1600] } }
+                    },
+                    '2026-11-28': {
+                        appVer: 'v16', total: 5, ok: 5, hintFreeTotal: 5, hintFreeOk: 5,
+                        hintGradDenom: 0, hintGradNum: 0, confused: 0,
+                        byCardType: { new: { n: 0, ok: 0 }, review: { n: 5, ok: 5 } },
+                        byFmt: { en2ja: { n: 5, ok: 5, hints: 0, msSamples: [1500] } }
+                    },
+                    [today]: {
+                        appVer: 'v17', total: 15, ok: 3, hintFreeTotal: 10, hintFreeOk: 2,
+                        hintGradDenom: 5, hintGradNum: 2, confused: 2,
+                        byCardType: { new: { n: 0, ok: 0 }, review: { n: 15, ok: 3 } },
+                        byFmt: { pat2ja: { n: 15, ok: 3, hints: 5, msSamples: [4200, 4800] } }
+                    }
+                };
+                st.attemptLog = [
+                    { wid: wids[0], fmt: 'pat2ja', src: 'pquiz', ms: 4200, hints: 1, ok: false, grade: 'x', confused: false, wasNew: false, ts: now - 5000 }
+                ];
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }"""
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+
+        # Open Schedule tab -> verify z-test significant drop badge & hint graduation rate & version comparison
+        s.page.locator(".nav-tab[data-tab='schedule']").click()
+        s.page.locator("[data-testid='learning-monitor-card']").wait_for(state="visible")
+        stat_txt = s.page.locator("[data-testid='monitor-stat-summary']").inner_text()
+        assert "有意低下" in stat_txt and "ヒント卒業率" in stat_txt, f"Expected z-test & grad rate, got: {stat_txt!r}"
+        trend_txt = s.page.locator("[data-testid='monitor-trend-wrap']").inner_text()
+        assert "v16" in trend_txt and "v17" in trend_txt, f"Expected app version comparison, got: {trend_txt!r}"
+
+        # Record a qualitative session note
+        s.page.locator("#monitorNoteTagBar [data-note-tag='📐型→日本語が重い']").click()
+        s.page.locator("[data-testid='monitor-note-input']").fill("型から日本語への変換に時間がかかった")
+        s.page.locator("[data-testid='monitor-note-save-btn']").click()
+
+        notes_txt = s.page.locator("[data-testid='monitor-notes-list']").inner_text()
+        assert "型→日本語が重い" in notes_txt and "型から日本語への変換に時間がかかった" in notes_txt
+
+        # Verify automatic debounced cloud sync sends monitorHistory + monitorReportMd
+        s.page.wait_for_timeout(2800)
+        assert len(captured_posts) >= 1, "Expected automatic mocked GAS POST request"
+        post_body = captured_posts[-1]
+        assert post_body.get("monitorHistory") and post_body["monitorHistory"].get("version") == "1.0"
+        assert "統計監視レポート" in (post_body.get("monitorReportMd") or "")
+
+        # Verify persistence across reload
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator(".nav-tab[data-tab='schedule']").click()
+        notes_txt2 = s.page.locator("[data-testid='monitor-notes-list']").inner_text()
+        assert "型から日本語への変換に時間がかかった" in notes_txt2
+        s.assert_no_errors()
+
+
+
 

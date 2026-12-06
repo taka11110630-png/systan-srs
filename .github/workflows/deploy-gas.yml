@@ -1,0 +1,68 @@
+name: Deploy GAS Web App
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "gas/src/**"
+      - "gas/scripts/redeploy.mjs"
+      - "gas/package.json"
+  workflow_dispatch:
+
+jobs:
+  deploy-gas:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gas
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install GAS CLI dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run GAS unit tests
+        run: npm test
+
+      - name: Check GAS Secrets
+        id: check_secrets
+        env:
+          CLASP_RC_JSON: ${{ secrets.CLASP_RC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          if [ -z "$CLASP_RC_JSON" ] || [ -z "$GAS_SCRIPT_ID" ] || [ -z "$GAS_DEPLOYMENT_ID" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "⚠️ GAS Secrets (CLASP_RC_JSON / GAS_SCRIPT_ID / GAS_DEPLOYMENT_ID) が未設定のため、デプロイをスキップしました。"
+            echo "gas/README.md の『GitHub Actions 自動デプロイ設定』を参照して Secrets を登録してください。"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write temporary clasp auth & project config
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          CLASP_RC_JSON: ${{ secrets.CLASP_RC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+        run: |
+          printf '%s\n' "$CLASP_RC_JSON" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+          printf '{"scriptId":"%s","rootDir":"./src"}\n' "$GAS_SCRIPT_ID" > .clasp.json
+
+      - name: Push & Redeploy GAS Web App (preserve URL)
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: npm run redeploy -- "$GAS_DEPLOYMENT_ID" "CI deploy ${{ github.sha }}"
+
+      - name: Cleanup temporary credentials
+        if: always()
+        run: rm -f "$HOME/.clasprc.json" .clasp.json

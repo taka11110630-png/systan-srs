@@ -5,12 +5,14 @@
 //   GET  ?action=state&key=...  -> { ok, state }
 //   GET  ?action=ping&key=...   -> { ok, version, time }
 //   POST {key, state, summaryMd} (text/plain JSON) -> { ok, updatedAt }
-const SYNC_VERSION = '1.4.0';
+const SYNC_VERSION = '1.5.0';
 const OPS_FOLDER_ID = '1CArKJNjuntQFJ0D7saBqRmHJFZWUiqtx';
 const DATA_FILE_ID = '1SoOigYCcNDhTyDavYdz8dLp6QgOZrImh'; // systan_data.json
 const STATE_FILE_NAME = 'systan_state.json';
 const SUMMARY_FILE_NAME = 'systan_progress_latest.md';
 const WEAK_WORDS_FILE_NAME = 'systan_weak_words_latest.md';
+const MONITOR_HISTORY_FILE_NAME = 'systan_monitor_history.json';
+const MONITOR_REPORT_FILE_NAME = 'systan_monitor_report.md';
 const AI_REVIEWS_FILE_NAME = 'systan_ai_reviews.json';
 const AI_INBOX_NAMES = ['systan_ai_inbox.json', 'systan_ai_inbox.txt', 'systan_ai_inbox.md'];
 const PROCESSED_INBOX_SIGS_KEY = 'PROCESSED_INBOX_SIGS';
@@ -348,6 +350,24 @@ function doPost(e) {
         folder,
         WEAK_WORDS_FILE_NAME,
         String(body.weakWordsMd),
+        'text/markdown'
+      );
+    }
+
+    if (body.monitorHistory) {
+      upsertFileInFolder_(
+        folder,
+        MONITOR_HISTORY_FILE_NAME,
+        typeof body.monitorHistory === 'string' ? body.monitorHistory : JSON.stringify(body.monitorHistory, null, 2),
+        'application/json'
+      );
+    }
+
+    if (body.monitorReportMd) {
+      upsertFileInFolder_(
+        folder,
+        MONITOR_REPORT_FILE_NAME,
+        String(body.monitorReportMd),
         'text/markdown'
       );
     }

@@ -1133,16 +1133,22 @@
     <div class="card stack" id="learningMonitorCard" data-testid="learning-monitor-card">
       <div class="row space-between" style="gap:8px; flex-wrap:wrap;">
         <div>
-          <h2 style="margin:0; font-size:16px;">📡 学習変化・異常モニター（ヒント回数・回答時間・正答率・混同）</h2>
-          <div class="muted" style="font-size:12px;">同じ単語でのヒント回数停滞・回答時間の急変・正答率急落・似た単語の混同を自動監視（型→日本語は専用基準 4.5s）</div>
+          <h2 style="margin:0; font-size:16px;">📡 学習変化・統計モニター（ヒント卒業率・回答時間・正答率・混同）</h2>
+          <div class="muted" style="font-size:12px;">新規/復習を分離した2標本比率z検定・中央値+MAD・アプリ版別比較で長期改善を監視</div>
         </div>
-        <span id="monitorOverallBadge" data-testid="monitor-overall-badge" class="badge">データ収集中</span>
+        <div class="row" style="gap:6px; flex-wrap:wrap;">
+          <button type="button" id="monitorCopyReportBtn" data-testid="monitor-copy-report-btn" class="ghost" style="font-size:11.5px; padding:4px 10px; min-height:28px;">📋 AI分析レポートをコピー</button>
+          <span id="monitorOverallBadge" data-testid="monitor-overall-badge" class="badge">データ収集中</span>
+        </div>
       </div>
       <div class="monitor-kpi-grid" id="monitorKpiGrid" data-testid="monitor-kpi-grid"></div>
+      <div id="monitorStatSummary" data-testid="monitor-stat-summary" class="stack" style="gap:6px;"></div>
       <div style="border-top:1px solid var(--border); padding-top:10px;">
-        <div style="font-size:13px; font-weight:700; margin-bottom:8px;">⏱ 形式別の回答時間・ヒント回数・正答率</div>
+        <div style="font-size:13px; font-weight:700; margin-bottom:8px;">⏱ 形式別の回答時間（中央値）・ヒント回数・正答率</div>
         <div class="monitor-fmt-grid" id="monitorFmtGrid" data-testid="monitor-fmt-grid"></div>
       </div>
+      <div id="monitorTrendWrap" data-testid="monitor-trend-wrap" style="border-top:1px solid var(--border); padding-top:10px;"></div>
+      <div id="monitorNotesPanel" data-testid="monitor-notes-panel" style="border-top:1px solid var(--border); padding-top:10px;"></div>
       <div style="border-top:1px solid var(--border); padding-top:10px;">
         <div class="row space-between" style="margin-bottom:8px; gap:8px; flex-wrap:wrap;">
           <div style="font-size:13px; font-weight:700;">🚨 検出された変化・要注意アラート</div>
@@ -1629,9 +1635,11 @@ const EMBEDDED_BUNDLE = null;
       autoHint: { enabled: false, intervalSec: 5 },
       userHooks: {}, latLog: {}, errTags: {},
       attemptLog: [], wordMonitor: {},
+      monitorDaily: {}, sessionNotes: [], monitorEvents: [],
       latThresholds: JSON.parse(JSON.stringify(DEFAULT_LAT_THRESHOLDS))
     };
   }
+  const APP_MONITOR_VERSION = "v17";
 
   const SYNC_CFG_KEY = "systan_sync_cfg_v1";
   const PUBLIC_APP_URL = "https://taka11110630-png.github.io/systan-srs/";
@@ -1782,7 +1790,9 @@ const EMBEDDED_BUNDLE = null;
           key: syncCfg.key,
           state,
           summaryMd: buildWikiSummaryMd(),
-          weakWordsMd: typeof buildWeakWordsDriveMd === "function" ? buildWeakWordsDriveMd("weak_top", 5, "national") : ""
+          weakWordsMd: typeof buildWeakWordsDriveMd === "function" ? buildWeakWordsDriveMd("weak_top", 5, "national") : "",
+          monitorHistory: typeof buildMonitorHistoryPayload === "function" ? buildMonitorHistoryPayload() : null,
+          monitorReportMd: typeof buildMonitorReportMd === "function" ? buildMonitorReportMd() : ""
         })
       });
       const data = await res.json();
@@ -1916,6 +1926,9 @@ const EMBEDDED_BUNDLE = null;
     if (!s.errTags || typeof s.errTags !== "object" || Array.isArray(s.errTags)) s.errTags = {};
     if (!Array.isArray(s.attemptLog)) s.attemptLog = [];
     if (!s.wordMonitor || typeof s.wordMonitor !== "object" || Array.isArray(s.wordMonitor)) s.wordMonitor = {};
+    if (!s.monitorDaily || typeof s.monitorDaily !== "object" || Array.isArray(s.monitorDaily)) s.monitorDaily = {};
+    if (!Array.isArray(s.sessionNotes)) s.sessionNotes = [];
+    if (!Array.isArray(s.monitorEvents)) s.monitorEvents = [];
     s.autoHint = { enabled: false, intervalSec: 0 };
     const defTh = DEFAULT_LAT_THRESHOLDS;
     if (!s.latThresholds || typeof s.latThresholds !== "object") {
@@ -2150,15 +2163,75 @@ const EMBEDDED_BUNDLE = null;
     const mid = Math.floor(s.length / 2);
     return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
   }
-  function recordAttemptTelemetry({ wid, fmt, src, ms, timed, hints, ok, grade, confused }) {
+  function normalCdf(z) {
+    const t = 1 / (1 + 0.2316419 * Math.abs(z));
+    const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
+    const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return z >= 0 ? 1 - p : p;
+  }
+  function twoProportionZTest(k1, n1, k2, n2) {
+    if (n1 < 5 || n2 < 5) return { z: 0, p: 1, deltaPt: 0, valid: false };
+    const p1 = k1 / n1;
+    const p2 = k2 / n2;
+    const pooled = (k1 + k2) / (n1 + n2);
+    const se = Math.sqrt(Math.max(1e-9, pooled * (1 - pooled) * (1 / n1 + 1 / n2)));
+    const z = (p1 - p2) / se;
+    const p = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(z)))));
+    return { z: +z.toFixed(2), p: +p.toFixed(4), deltaPt: Math.round((p1 - p2) * 100), valid: true };
+  }
+  function calcRobustLatencyStats(samples) {
+    const arr = (samples || []).filter(v => typeof v === "number" && Number.isFinite(v) && v >= 0);
+    if (!arr.length) return { median: null, mad: 0, count: 0 };
+    const median = calcMedian(arr);
+    const devs = arr.map(v => Math.abs(v - median));
+    const mad = calcMedian(devs);
+    return { median: Math.round(median), mad: Math.round(mad), count: arr.length };
+  }
+  function ensureMonitorDailyBucket(dayKey) {
+    if (!state.monitorDaily || typeof state.monitorDaily !== "object") state.monitorDaily = {};
+    if (!state.monitorDaily[dayKey]) {
+      state.monitorDaily[dayKey] = {
+        appVer: APP_MONITOR_VERSION,
+        total: 0,
+        ok: 0,
+        hintFreeTotal: 0,
+        hintFreeOk: 0,
+        hintGradDenom: 0,
+        hintGradNum: 0,
+        confused: 0,
+        byCardType: { new: { n: 0, ok: 0 }, review: { n: 0, ok: 0 } },
+        byFmt: {}
+      };
+    }
+    const b = state.monitorDaily[dayKey];
+    if (!b.byCardType) b.byCardType = { new: { n: 0, ok: 0 }, review: { n: 0, ok: 0 } };
+    if (!b.byCardType.new) b.byCardType.new = { n: 0, ok: 0 };
+    if (!b.byCardType.review) b.byCardType.review = { n: 0, ok: 0 };
+    if (!b.byFmt) b.byFmt = {};
+    return b;
+  }
+  function pruneMonitorDaily() {
+    if (!state || !state.monitorDaily) return;
+    const keys = Object.keys(state.monitorDaily).sort();
+    if (keys.length > 365) {
+      for (const k of keys.slice(0, keys.length - 365)) delete state.monitorDaily[k];
+    }
+  }
+  function recordAttemptTelemetry({ wid, fmt, src, ms, timed, hints, ok, grade, confused, wasNew }) {
     if (!state || !wid) return null;
     if (!Array.isArray(state.attemptLog)) state.attemptLog = [];
     if (!state.wordMonitor || typeof state.wordMonitor !== "object") state.wordMonitor = {};
     if (!Array.isArray(state.wordMonitor[wid])) state.wordMonitor[wid] = [];
     const ts = Date.now();
+    const dayKey = todayStr(0);
     const normMs = (timed && typeof ms === "number" && Number.isFinite(ms)) ? clampLatencyMs(ms) : null;
     const normHints = Math.max(0, Math.round(Number(hints) || 0));
     const hasConfTag = getErrTags(wid).some(t => t === "confusion" || t === "confusable");
+    const prevLogs = state.wordMonitor[wid];
+    const prevLog = prevLogs.length ? prevLogs[prevLogs.length - 1] : null;
+    const prevUsedHint = Boolean(prevLog && (Number(prevLog.hints) || 0) >= 1);
+    const cardObj = state.cards && state.cards[wid];
+    const isNewCard = typeof wasNew === "boolean" ? wasNew : Boolean(!cardObj || cardObj.st === "new" || (cardObj.reps || 0) <= 1);
     const entry = {
       wid,
       fmt: fmt || "en2ja",
@@ -2168,6 +2241,8 @@ const EMBEDDED_BUNDLE = null;
       ok: !!ok,
       grade: grade || (ok ? "ok" : "x"),
       confused: Boolean(confused || hasConfTag),
+      wasNew: isNewCard,
+      prevUsedHint,
       ts
     };
     state.attemptLog.push(entry);
@@ -2182,11 +2257,39 @@ const EMBEDDED_BUNDLE = null;
       ok: entry.ok,
       grade: entry.grade,
       confused: entry.confused,
+      wasNew: entry.wasNew,
       ts: entry.ts
     });
     if (state.wordMonitor[wid].length > 20) {
       state.wordMonitor[wid].splice(0, state.wordMonitor[wid].length - 20);
     }
+    // Daily long-term aggregation
+    const dBucket = ensureMonitorDailyBucket(dayKey);
+    dBucket.appVer = APP_MONITOR_VERSION;
+    dBucket.total++;
+    if (entry.ok) dBucket.ok++;
+    if (entry.hints === 0) {
+      dBucket.hintFreeTotal++;
+      if (entry.ok) dBucket.hintFreeOk++;
+    }
+    if (prevUsedHint) {
+      dBucket.hintGradDenom++;
+      if (entry.ok && entry.hints === 0) dBucket.hintGradNum++;
+    }
+    if (entry.confused) dBucket.confused++;
+    const ct = isNewCard ? dBucket.byCardType.new : dBucket.byCardType.review;
+    ct.n++;
+    if (entry.ok) ct.ok++;
+    if (!dBucket.byFmt[entry.fmt]) dBucket.byFmt[entry.fmt] = { n: 0, ok: 0, hints: 0, msSamples: [] };
+    const fb = dBucket.byFmt[entry.fmt];
+    fb.n++;
+    if (entry.ok) fb.ok++;
+    fb.hints += entry.hints;
+    if (entry.ms !== null) {
+      fb.msSamples.push(entry.ms);
+      if (fb.msSamples.length > 120) fb.msSamples.shift();
+    }
+    pruneMonitorDaily();
     const analysis = analyzeWordMonitor(wid);
     return analysis.alerts.length ? analysis.alerts[0] : null;
   }
@@ -2339,26 +2442,100 @@ const EMBEDDED_BUNDLE = null;
     const prevNorm = avgNorm(prevTimed);
     const speedRatio = (recentNorm !== null && prevNorm !== null && prevNorm > 0) ? +(recentNorm / prevNorm).toFixed(2) : null;
 
-    // Per-format breakdown
+    // Per-format breakdown (median + MAD)
     const formatStats = {};
     for (const l of allLogs) {
       const f = l.fmt || "en2ja";
-      if (!formatStats[f]) formatStats[f] = { fmt: f, label: MONITOR_FMT_LABELS[f] || f, count: 0, okCount: 0, msSum: 0, timedCount: 0, hintsSum: 0, fastMs: getFmtFastMs(f) };
+      if (!formatStats[f]) formatStats[f] = { fmt: f, label: MONITOR_FMT_LABELS[f] || f, count: 0, okCount: 0, msSamples: [], hintsSum: 0, fastMs: getFmtFastMs(f) };
       const st = formatStats[f];
       st.count++;
       if (l.ok) st.okCount++;
       st.hintsSum += Number(l.hints) || 0;
-      if (typeof l.ms === "number" && Number.isFinite(l.ms)) { st.msSum += l.ms; st.timedCount++; }
+      if (typeof l.ms === "number" && Number.isFinite(l.ms)) st.msSamples.push(l.ms);
     }
     for (const st of Object.values(formatStats)) {
       st.acc = st.count ? Math.round((st.okCount / st.count) * 100) : 0;
-      st.avgMs = st.timedCount ? Math.round(st.msSum / st.timedCount) : null;
+      const rob = calcRobustLatencyStats(st.msSamples);
+      st.avgMs = rob.median;
+      st.madMs = rob.mad;
       st.avgHints = st.count ? +(st.hintsSum / st.count).toFixed(2) : 0;
     }
 
+    // Daily trend & hint graduation & version Before/After
+    const dailyMap = (state && state.monitorDaily && typeof state.monitorDaily === "object") ? state.monitorDaily : {};
+    const dayKeys = Object.keys(dailyMap).sort();
+    let gradNum = 0, gradDenom = 0, revRecentN = 0, revRecentOk = 0, revBaseN = 0, revBaseOk = 0;
+    const recentDays = dayKeys.slice(-3);
+    const baseDays = dayKeys.slice(-17, -3);
+    for (const dk of dayKeys) {
+      const d = dailyMap[dk];
+      gradNum += Number(d.hintGradNum) || 0;
+      gradDenom += Number(d.hintGradDenom) || 0;
+    }
+    for (const dk of recentDays) {
+      const rv = dailyMap[dk]?.byCardType?.review;
+      if (rv) { revRecentN += rv.n || 0; revRecentOk += rv.ok || 0; }
+    }
+    for (const dk of baseDays) {
+      const rv = dailyMap[dk]?.byCardType?.review;
+      if (rv) { revBaseN += rv.n || 0; revBaseOk += rv.ok || 0; }
+    }
+    // Fallback to attemptLog review split when multi-day daily history is not yet accumulated
+    if (revRecentN < 5 || revBaseN < 5) {
+      const revLogs = allLogs.filter(l => l.wasNew === false);
+      if (revLogs.length >= 10) {
+        const recRev = revLogs.slice(-Math.min(10, Math.floor(revLogs.length / 2)));
+        const basRev = revLogs.slice(0, revLogs.length - recRev.length);
+        revRecentN = recRev.length;
+        revRecentOk = recRev.filter(l => l.ok).length;
+        revBaseN = basRev.length;
+        revBaseOk = basRev.filter(l => l.ok).length;
+      }
+    }
+    const reviewZTest = twoProportionZTest(revRecentOk, revRecentN, revBaseOk, revBaseN);
+    const hintGradRate = gradDenom > 0 ? Math.round((gradNum / gradDenom) * 100) : null;
+
+    const versionMap = {};
+    for (const dk of dayKeys) {
+      const d = dailyMap[dk];
+      const ver = d.appVer || "legacy";
+      if (!versionMap[ver]) versionMap[ver] = { ver, days: 0, total: 0, ok: 0, gradNum: 0, gradDenom: 0 };
+      const v = versionMap[ver];
+      v.days++;
+      v.total += d.total || 0;
+      v.ok += d.ok || 0;
+      v.gradNum += d.hintGradNum || 0;
+      v.gradDenom += d.hintGradDenom || 0;
+    }
+    const versionComparison = Object.values(versionMap).map(v => ({
+      ver: v.ver,
+      days: v.days,
+      total: v.total,
+      acc: v.total ? Math.round((v.ok / v.total) * 100) : null,
+      gradRate: v.gradDenom ? Math.round((v.gradNum / v.gradDenom) * 100) : null
+    }));
+
     const alerts = [];
-    // Global accuracy drop
-    if (prevWindow.length >= 5 && recentWindow.length >= 5 && accDeltaPt !== null && accDeltaPt <= -20) {
+    // Statistical 2-proportion z-test on review cards (separates new-word dip from true regression)
+    if (reviewZTest.valid && reviewZTest.deltaPt <= -8) {
+      if (reviewZTest.p < 0.05 && reviewZTest.deltaPt <= -10) {
+        alerts.push({
+          type: "global_acc_drop",
+          wid: null,
+          severity: "high",
+          badge: `📉 復習正答率 有意低下 (${reviewZTest.deltaPt}pt, p=${reviewZTest.p})`,
+          message: `既習（復習）カードの正答率が統計的に有意に低下しています（z=${reviewZTest.z}, p=${reviewZTest.p}）。`
+        });
+      } else if (reviewZTest.p < 0.10) {
+        alerts.push({
+          type: "global_acc_drop",
+          wid: null,
+          severity: "warn",
+          badge: `⚠️ 復習正答率 低下傾向 (${reviewZTest.deltaPt}pt, p=${reviewZTest.p})`,
+          message: `既習（復習）カードの正答率がやや低下傾向です（z=${reviewZTest.z}, p=${reviewZTest.p}）。`
+        });
+      }
+    } else if (prevWindow.length >= 5 && recentWindow.length >= 5 && accDeltaPt !== null && accDeltaPt <= -20) {
       alerts.push({
         type: "global_acc_drop",
         wid: null,
@@ -2425,6 +2602,12 @@ const EMBEDDED_BUNDLE = null;
       hintFreeAcc,
       hintRate,
       avgHints,
+      hintGradRate,
+      gradNum,
+      gradDenom,
+      reviewZTest,
+      dailyTrend: dayKeys.slice(-7).map(k => ({ date: k, ...dailyMap[k] })),
+      versionComparison,
       speedRatio,
       formatStats,
       alerts,
@@ -2577,6 +2760,63 @@ const EMBEDDED_BUNDLE = null;
       };
     }
 
+    const statEl = document.getElementById("monitorStatSummary");
+    if (statEl) {
+      const zt = m.reviewZTest;
+      const zBadge = !zt.valid
+        ? `<span class="badge">復習z検定: データ蓄積中</span>`
+        : zt.p < 0.05 && zt.deltaPt <= -10
+          ? `<span class="badge x">🚨 復習正答率 有意低下 (z=${zt.z}, p=${zt.p})</span>`
+          : zt.p < 0.10 && zt.deltaPt <= -8
+            ? `<span class="badge tri">⚠️ 復習正答率 低下傾向 (z=${zt.z}, p=${zt.p})</span>`
+            : `<span class="badge ok">✅ 復習正答率 安定 (z=${zt.z}, p=${zt.p})</span>`;
+      const gradBadge = m.hintGradRate !== null
+        ? `<span class="badge ${m.hintGradRate >= 60 ? "ok" : m.hintGradRate >= 40 ? "tri" : "x"}">🎓 ヒント卒業率 ${m.hintGradRate}% (${m.gradNum}/${m.gradDenom})</span>`
+        : `<span class="badge">🎓 ヒント卒業率: 計測中</span>`;
+      statEl.innerHTML = `<div class="row" style="gap:6px; flex-wrap:wrap;">${zBadge}${gradBadge}</div>`;
+    }
+
+    const trendEl = document.getElementById("monitorTrendWrap");
+    if (trendEl) {
+      const trendHtml = m.dailyTrend.length
+        ? m.dailyTrend.slice(-5).reverse().map(d => {
+            const acc = d.total ? Math.round((d.ok / d.total) * 100) : 0;
+            const rv = d.byCardType?.review;
+            const nw = d.byCardType?.new;
+            const rvTxt = rv && rv.n ? `復習${Math.round((rv.ok / rv.n) * 100)}%(${rv.n})` : "";
+            const nwTxt = nw && nw.n ? `新規${Math.round((nw.ok / nw.n) * 100)}%(${nw.n})` : "";
+            return `<div class="monitor-hist-row">
+              <span><strong>${esc(d.date)}</strong> <span class="badge">${esc(d.appVer || "v17")}</span></span>
+              <span class="mono">${d.total}問 正答${acc}% ${rvTxt ? `｜ ${rvTxt}` : ""} ${nwTxt ? `｜ ${nwTxt}` : ""}</span>
+            </div>`;
+          }).join("")
+        : `<div class="muted" style="font-size:12px;">日次サマリーは演習すると自動で蓄積されます（最大365日）。</div>`;
+      const verHtml = m.versionComparison.length >= 2
+        ? `<div style="margin-top:8px; font-size:12px;">
+            <strong>🔬 アプリ版別 Before / After:</strong>
+            ${m.versionComparison.map(v => `<span class="badge" style="margin-left:4px;">${esc(v.ver)}: ${v.acc !== null ? v.acc + "%" : "--"} (${v.total}問${v.gradRate !== null ? `/卒業${v.gradRate}%` : ""})</span>`).join("")}
+          </div>`
+        : "";
+      trendEl.innerHTML = `<div style="font-size:13px; font-weight:700; margin-bottom:6px;">📅 日次推移（新規・復習分離）</div><div class="stack" style="gap:4px;">${trendHtml}</div>${verHtml}`;
+    }
+
+    const notesEl = document.getElementById("monitorNotesPanel");
+    if (notesEl) renderMonitorNotesPanel(notesEl);
+
+    const copyBtn = document.getElementById("monitorCopyReportBtn");
+    if (copyBtn && !copyBtn.dataset.bound) {
+      copyBtn.dataset.bound = "1";
+      copyBtn.addEventListener("click", async () => {
+        const md = buildMonitorReportMd();
+        try {
+          await navigator.clipboard.writeText(md);
+          toast("📋 AI分析用統計レポートをコピーしました");
+        } catch (_) {
+          toast("コピーに失敗しました");
+        }
+      });
+    }
+
     if (m.alerts.length) {
       listEl.innerHTML = m.alerts.slice(0, 15).map(a => {
         const w = a.wid ? wordsMap.get(a.wid) : null;
@@ -2597,6 +2837,130 @@ const EMBEDDED_BUNDLE = null;
     } else {
       listEl.innerHTML = `<div class="muted" style="font-size:12px;">現在、ヒント回数停滞・回答時間急変・正答率急落のアラートはありません。</div>`;
     }
+  }
+
+  const SESSION_NOTE_TAGS = [
+    "💡ヒントなし不可が多い",
+    "🔀似た単語で混同",
+    "📐型→日本語が重い",
+    "🧠集中低下",
+    "✨スムーズ"
+  ];
+  function saveSessionNote(tags, noteText) {
+    if (!state) return null;
+    if (!Array.isArray(state.sessionNotes)) state.sessionNotes = [];
+    const cleanTags = Array.isArray(tags) ? tags.map(t => String(t).trim()).filter(Boolean) : [];
+    const cleanNote = String(noteText || "").trim();
+    if (!cleanTags.length && !cleanNote) return null;
+    const m = analyzeLearningAnomalies();
+    const item = {
+      id: "note-" + Date.now(),
+      ts: Date.now(),
+      date: todayStr(0),
+      appVer: APP_MONITOR_VERSION,
+      tags: cleanTags,
+      note: cleanNote,
+      snapshot: {
+        recentAcc: m.recentAcc,
+        hintFreeAcc: m.hintFreeAcc,
+        hintGradRate: m.hintGradRate,
+        pat2jaMedianMs: m.formatStats?.pat2ja?.avgMs ?? null
+      }
+    };
+    state.sessionNotes.push(item);
+    if (state.sessionNotes.length > 100) state.sessionNotes.splice(0, state.sessionNotes.length - 100);
+    saveState();
+    return item;
+  }
+  function renderMonitorNotesPanel(hostEl) {
+    if (!hostEl) return;
+    const notes = (state && Array.isArray(state.sessionNotes)) ? state.sessionNotes : [];
+    const recentNotes = notes.slice(-5).reverse();
+    hostEl.innerHTML = `
+      <div style="font-size:13px; font-weight:700; margin-bottom:6px;">📝 学習体感メモ（数値と合わせてDriveへ自動同期）</div>
+      <div class="row" style="gap:6px; flex-wrap:wrap; margin-bottom:6px;" id="monitorNoteTagBar">
+        ${SESSION_NOTE_TAGS.map(t => `<button type="button" class="errtag-btn" data-note-tag="${esc(t)}" aria-pressed="false" style="font-size:11.5px;">${esc(t)}</button>`).join("")}
+      </div>
+      <div class="row" style="gap:6px; flex-wrap:wrap;">
+        <input type="text" id="monitorNoteInput" data-testid="monitor-note-input" placeholder="気になったこと（例：型→日本語の訳に時間がかかった）" style="flex:1 1 200px; min-width:0; font-size:12.5px;" />
+        <button type="button" id="monitorNoteSaveBtn" data-testid="monitor-note-save-btn" class="primary" style="font-size:12px; padding:6px 12px;">記録して同期</button>
+      </div>
+      <div class="stack" style="gap:4px; margin-top:8px;" id="monitorNotesList" data-testid="monitor-notes-list">
+        ${recentNotes.length
+          ? recentNotes.map(n => `<div class="monitor-hist-row">
+              <span><strong>${esc(n.date)}</strong> ${(n.tags || []).map(tg => `<span class="badge">${esc(tg)}</span>`).join(" ")} ${esc(n.note || "")}</span>
+              <span class="mono muted">${n.snapshot?.recentAcc !== null && n.snapshot?.recentAcc !== undefined ? `正答${n.snapshot.recentAcc}%` : ""}</span>
+            </div>`).join("")
+          : `<div class="muted" style="font-size:11.5px;">まだ体感メモはありません。</div>`}
+      </div>`;
+    const selected = new Set();
+    hostEl.querySelectorAll("[data-note-tag]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const tg = btn.dataset.noteTag;
+        if (selected.has(tg)) { selected.delete(tg); btn.classList.remove("active"); btn.setAttribute("aria-pressed", "false"); }
+        else { selected.add(tg); btn.classList.add("active"); btn.setAttribute("aria-pressed", "true"); }
+      });
+    });
+    document.getElementById("monitorNoteSaveBtn")?.addEventListener("click", () => {
+      const inp = document.getElementById("monitorNoteInput");
+      const saved = saveSessionNote([...selected], inp ? inp.value : "");
+      if (!saved) { toast("タグまたはメモを入力してください"); return; }
+      toast("📝 体感メモを記録しました（Driveへ自動同期されます）");
+      renderMonitorNotesPanel(hostEl);
+    });
+  }
+  function buildMonitorHistoryPayload() {
+    if (!state) return null;
+    const m = analyzeLearningAnomalies();
+    return {
+      version: "1.0",
+      appVer: APP_MONITOR_VERSION,
+      generatedAt: new Date().toISOString(),
+      summary: {
+        totalAttempts: m.totalAttempts,
+        recentAcc: m.recentAcc,
+        hintFreeAcc: m.hintFreeAcc,
+        hintGradRate: m.hintGradRate,
+        reviewZTest: m.reviewZTest,
+        confusedCount: m.confusedWids.length,
+        hintDependentCount: m.hintDependentWids.length
+      },
+      formatStats: m.formatStats,
+      versionComparison: m.versionComparison,
+      daily: state.monitorDaily || {},
+      sessionNotes: (state.sessionNotes || []).slice(-50),
+      alerts: m.alerts.slice(0, 30)
+    };
+  }
+  function buildMonitorReportMd() {
+    if (!state) return "";
+    const m = analyzeLearningAnomalies();
+    const zt = m.reviewZTest;
+    const zLine = zt.valid ? `z=${zt.z}, p=${zt.p}, 差=${zt.deltaPt}pt` : "データ蓄積中";
+    const fmtLines = Object.values(m.formatStats).map(st =>
+      `| ${st.label} | ${st.count}問 | ${st.acc}% | ${st.avgMs !== null ? (st.avgMs / 1000).toFixed(1) + "s" : "--"} | ${st.avgHints}回 |`
+    );
+    const noteLines = (state.sessionNotes || []).slice(-10).reverse().map(n =>
+      `- [${n.date}] ${(n.tags || []).join(" / ")} ${n.note || ""}`
+    );
+    return [
+      `# システム英単語 SRS 統計監視レポート (${todayStr(0)} / ${APP_MONITOR_VERSION})`,
+      `- 累計記録: **${m.totalAttempts}問** ｜ 直近10問正答率: **${m.recentAcc !== null ? m.recentAcc + "%" : "--"}**`,
+      `- 復習カード2標本z検定: **${zLine}**`,
+      `- ヒントなし正答率: **${m.hintFreeAcc !== null ? m.hintFreeAcc + "%" : "--"}** ｜ ヒント卒業率: **${m.hintGradRate !== null ? m.hintGradRate + "%" : "--"}**`,
+      `- ヒント依存語: **${m.hintDependentWids.length}語** ｜ 混同注意語: **${m.confusedWids.length}語**`,
+      ``,
+      `## 形式別成績（回答時間中央値）`,
+      `| 形式 | 問題数 | 正答率 | 中央値 | 平均ヒント |`,
+      `| :--- | ---: | ---: | ---: | ---: |`,
+      ...(fmtLines.length ? fmtLines : ["| データなし | 0 | -- | -- | -- |"]),
+      ``,
+      `## 検出アラート (${m.alerts.length}件)`,
+      ...(m.alerts.length ? m.alerts.slice(0, 15).map(a => `- **${a.badge}**: ${a.message}`) : ["- 異常なし"]),
+      ``,
+      `## 学習体感メモ（直近10件）`,
+      ...(noteLines.length ? noteLines : ["- 記録なし"])
+    ].join("\n");
   }
 
   function getErrTags(wid) {
