@@ -1527,52 +1527,55 @@ def test_T1_50_stasap_verb_pattern_front_and_notation(env: TestEnv) -> None:
 
 
 def test_T1_51_adaptive_applied_questions_progression(env: TestEnv) -> None:
-    """Adaptive applied questions progress from basic en2jp -> pat_cloze/cloze -> mcq -> free_recall based on FSRS reps & stability, with toggle and x-downgrade."""
+    """Adaptive applied questions progress from basic en2jp -> pat_cloze -> mcq -> guided_ja2en -> free_recall for pattern-bearing words, with toggle."""
     with env.new_session() as s:
         boot_with_synthetic(s.page, s.base_url)
 
-        # Seed 4 due words with different familiarity levels in localStorage and reload
+        # Seed 5 pattern-bearing due words across all 5 familiarity tiers in localStorage and reload
         s.page.evaluate("""() => {
             const raw = localStorage.getItem('systan_srs_state_v2');
             const st = JSON.parse(raw);
-            const today = new Date().toISOString().slice(0, 10);
-            const keys = Object.keys(st.cards);
-            // Clear existing due cards so only our 4 test words are due
-            for (const k of keys) {
+            const d = new Date();
+            d.setHours(0, 0, 0, 0);
+            const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            for (const k of Object.keys(st.cards)) {
                 st.cards[k].due = '2099-12-31';
                 st.cards[k].dueTs = 0;
             }
-            const [k1, k2, k3, k4] = keys;
+            const [k1, k2, k3, k4, k5] = ['SYN-S1-01', 'SYN-S1-05', 'SYN-S1-07', 'SYN-S1-10', 'SYN-S1-11'];
             st.cards[k1] = { st:'review', step:1, iv:1, fsrsS:1.2, fsrsD:5, reps:1, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
             st.cards[k2] = { st:'review', step:2, iv:4, fsrsS:4.5, fsrsD:5, reps:2, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
             st.cards[k3] = { st:'review', step:3, iv:8, fsrsS:8.5, fsrsD:5, reps:3, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
             st.cards[k4] = { st:'review', step:3, iv:16, fsrsS:16.0, fsrsD:5, reps:4, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
+            st.cards[k5] = { st:'review', step:3, iv:24, fsrsS:24.0, fsrsD:5, reps:5, lapses:0, lastGrade:'ok', due:today, dueTs:0, note:'' };
             st.adaptiveApplied = true;
             localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
         }""")
         s.page.reload()
         s.page.locator("#tab-study.active").wait_for(state="visible")
 
-        # 1. Standby screen shows adaptive breakdown and toggle ON
+        # 1. Standby screen shows adaptive breakdown across all 5 tiers and toggle ON
         chk = s.page.locator("#adaptiveAppliedChk")
         assert chk.is_visible() and chk.is_checked(), "Adaptive applied checkbox should be visible and checked"
         bd = s.page.locator('[data-testid="adaptive-breakdown"]')
         assert bd.is_visible(), "Adaptive breakdown should be visible on standby"
         bd_txt = bd.inner_text()
-        assert "基本" in bd_txt and "実戦4択" in bd_txt and "白紙記述" in bd_txt, f"Unexpected breakdown: {bd_txt}"
+        for expected in ("基本", "型穴埋め", "実戦4択", "ガイド日→英", "白紙記述"):
+            assert expected in bd_txt, f"Expected '{expected}' in breakdown: {bd_txt}"
 
         # 2. Toggle OFF -> all cards become basic (no adaptive breakdown applied badges other than 基本)
         chk.uncheck()
         bd_off_txt = s.page.locator('[data-testid="adaptive-breakdown"]').inner_text()
-        assert "実戦4択" not in bd_off_txt and "白紙記述" not in bd_off_txt, f"Expected only basic when toggled OFF: {bd_off_txt}"
+        for hidden_lbl in ("型穴埋め", "実戦4択", "ガイド日→英", "白紙記述"):
+            assert hidden_lbl not in bd_off_txt, f"Expected only basic when toggled OFF, got: {bd_off_txt}"
 
         # 3. Toggle back ON and start session
         s.page.locator("#adaptiveAppliedChk").check()
         s.page.locator("#startSessionBtn").click()
 
-        # Walk through the 4 cards and verify each mode works cleanly
+        # Walk through all 5 cards and verify each mode works cleanly
         seen_modes = []
-        for _ in range(4):
+        for _ in range(5):
             tier_badge = s.page.locator('[data-testid="adaptive-tier-badge"]')
             if tier_badge.count() > 0:
                 seen_modes.append(tier_badge.first.inner_text().strip())
@@ -1585,12 +1588,15 @@ def test_T1_51_adaptive_applied_questions_progression(env: TestEnv) -> None:
                 s.page.locator("#studyMcqFeedback").wait_for(state="visible")
                 s.page.locator("#gradeOk").click()
             else:
-                # Flashcard (basic, pat_cloze, cloze, or free_recall)
+                # Flashcard (basic, pat_cloze, guided_ja2en, or free_recall)
                 s.page.locator("#revealBtn").click()
                 s.page.locator("#answerArea").wait_for(state="visible")
                 s.page.locator("#gradeOk").click()
 
+        assert "basic" in seen_modes, f"Expected basic mode in {seen_modes}"
+        assert any("型穴埋め" in m for m in seen_modes), f"Expected pat_cloze mode in {seen_modes}"
         assert any("実戦4択" in m for m in seen_modes), f"Expected mcq mode in {seen_modes}"
+        assert any("ガイド日→英" in m for m in seen_modes), f"Expected guided_ja2en mode in {seen_modes}"
         assert any("白紙記述" in m for m in seen_modes), f"Expected free_recall mode in {seen_modes}"
         s.assert_no_errors()
 
@@ -2007,7 +2013,7 @@ def test_T1_53_phase2_learning_efficiency_improvements(env: TestEnv) -> None:
         assert s.page.locator("[data-testid='typed-recall-input']").is_visible()
         s.page.locator("#focusExitBtn").click()
 
-        # Custom word with no pattern and no phrase at reps=2, fsrsS=2.2 falls back to Lv.1 free_recall (NOT mcq)
+        # Custom word with no pattern and no phrase at reps=2, fsrsS=2.2 stays on receptive Lv.1 mcq (NOT forced into free_recall)
         s.page.evaluate(
             """(today) => {
                 const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
@@ -2032,10 +2038,12 @@ def test_T1_53_phase2_learning_efficiency_improvements(env: TestEnv) -> None:
         s.page.reload(wait_until="domcontentloaded")
         s.page.locator("#tab-study.active").wait_for(state="visible")
         bd_fb = s.page.locator("[data-testid='adaptive-breakdown']").inner_text()
-        assert "白紙記述" in bd_fb and "実戦4択" not in bd_fb, f"Expected free_recall fallback, got {bd_fb!r}"
+        assert "実戦4択" in bd_fb and "白紙記述" not in bd_fb and "ガイド日→英" not in bd_fb, (
+            f"Expected receptive mcq fallback for non-pattern word, got {bd_fb!r}"
+        )
         s.page.locator("#startSessionBtn").click()
         tier_fb = s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
-        assert "応用Lv.1" in tier_fb and "白紙記述" in tier_fb, f"Expected Lv.1 free_recall badge, got {tier_fb!r}"
+        assert "応用Lv.1" in tier_fb and "実戦4択" in tier_fb, f"Expected Lv.1 mcq badge, got {tier_fb!r}"
         s.page.locator("#focusExitBtn").click()
 
         # 1c. Overt typing in Study free_recall: exact / word_only / mismatch / empty reveal
@@ -3576,6 +3584,641 @@ def test_T1_58_statistical_monitor_daily_notes_and_drive_sync(env: TestEnv) -> N
         notes_txt2 = s.page.locator("[data-testid='monitor-notes-list']").inner_text()
         assert "型から日本語への変換に時間がかかった" in notes_txt2
         s.assert_no_errors()
+
+
+def test_T1_59_new10_three_phase_micro_chunk_acquisition(env: TestEnv) -> None:
+    """Option 1A: new10 3-phase micro-chunk acquisition (triage -> 3-4 word input+mini-check -> summary -> single atomic SRS graduation) + edge cases."""
+    speech_stub = """(() => {
+        window.__spoken = [];
+        const stubSynth = {
+            cancel: () => {},
+            speak: (u) => { window.__spoken.push(String(u && u.text ? u.text : u || '')); },
+            getVoices: () => []
+        };
+        try { Object.defineProperty(window, 'speechSynthesis', { value: stubSynth, configurable: true }); }
+        catch (_) { window.speechSynthesis = stubSynth; }
+        window.SpeechSynthesisUtterance = function(t) { this.text = t; this.lang = 'en-US'; };
+    })();"""
+
+    all_syn_wids = [w["id"] for w in load_fixture_json("synthetic_bundle.json")["words"]]
+
+    def _seed_new_words(page, new_wids: list[str], quiz_only: bool = False) -> None:
+        page.evaluate(
+            """([allWids, newWids, quizOnly]) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                const targetSet = new Set(newWids);
+                const keys = new Set([...Object.keys(st.cards), ...allWids]);
+                for (const k of keys) {
+                    if (targetSet.has(k)) {
+                        st.cards[k] = {
+                            st: 'new', step: 0, iv: 0, ef: 2.3, fsrsS: 0, fsrsD: 5.0,
+                            reps: 0, lapses: 0, streakFast: 0, lastGrade: '',
+                            due: '2099-12-31', dueTs: 0, note: ''
+                        };
+                    } else {
+                        const prev = st.cards[k] || {};
+                        st.cards[k] = Object.assign({
+                            step: 1, iv: 4, ef: 2.3, fsrsS: 4.0, fsrsD: 5.0,
+                            lapses: 0, streakFast: 0, lastGrade: 'ok', note: ''
+                        }, prev, {
+                            st: 'review',
+                            reps: Math.max(1, prev.reps || 1),
+                            due: '2099-12-31',
+                            dueTs: 0
+                        });
+                    }
+                }
+                st.quizOnlyMode = quizOnly;
+                localStorage.removeItem('systan_new10_draft_v1');
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            [all_syn_wids, new_wids, quiz_only],
+        )
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#tab-study.active").wait_for(state="visible")
+        page.locator("#modeBar button[data-mode='new10']").click()
+
+    def _sum_daily_done(page) -> int:
+        d = read_local_state(page).get("daily") or {}
+        if "done" in d:
+            return int(d["done"])
+        return sum(int((v or {}).get("done", 0)) for v in d.values() if isinstance(v, dict))
+
+    # 1. Full 10-word 3-phase flow: 3 skipped + 7 kept (4+3 chunks), Undo, hooks/fallback, audio,
+    #    Phase 2B miss->retry, Pause/Reload resume, Phase 3 miss->retry, single atomic graduation.
+    with env.new_session(init_script=speech_stub) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        batch10 = [f"SYN-S1-{i:02d}" for i in range(1, 11)]
+        _seed_new_words(s.page, batch10, quiz_only=True)
+        done_before = _sum_daily_done(s.page)
+
+        s.page.locator("[data-testid='new10-phase-preview']").wait_for(state="visible")
+        assert s.page.locator("[data-testid='new10-resume-status']").count() == 0
+        s.page.locator("#startSessionBtn").click()
+
+        # Enters focus mode at Phase 1 triage
+        assert s.page.evaluate("() => document.body.classList.contains('focus-study-active')")
+        stepper = s.page.locator("[data-testid='new10-phase-stepper']")
+        assert stepper.get_attribute("data-phase") == "triage"
+
+        # Word 1 (SYN-S1-01 discuss): peek meaning -> keep
+        s.page.locator("[data-testid='new10-triage-peek-btn']").click()
+        peek_txt = s.page.locator("[data-testid='new10-triage-peek-meaning']").inner_text()
+        assert "議論" in peek_txt, f"Expected meaning peek for discuss, got {peek_txt!r}"
+        s.page.locator("[data-testid='new10-triage-keep']").click()
+
+        # Word 2 (SYN-S1-02 approach): keep -> Undo via #focusUndoBtn -> skip
+        s.page.locator("[data-testid='new10-triage-keep']").click()
+        s.page.locator("#focusUndoBtn").click()
+        assert "2/10" in s.page.locator("[data-testid='new10-phase-badge']").inner_text()
+        assert "これから覚える: 1語" in s.page.locator("[data-testid='new10-triage-tally']").inner_text()
+        s.page.locator("[data-testid='new10-triage-skip']").click()
+
+        # Word 3 (SYN-S1-03 resemble): keyboard shortcut '2' to skip
+        s.page.keyboard.press("2")
+        # Word 4 (SYN-S1-04 survive): click skip
+        s.page.locator("[data-testid='new10-triage-skip']").click()
+        # Words 5..10 (SYN-S1-05..10): keep all 6 -> total 7 unknown (chunks 4 + 3), 3 skipped
+        for _ in range(6):
+            s.page.locator("[data-testid='new10-triage-keep']").click()
+
+        # Verify ZERO SRS mutations occurred during Phase 1
+        cards_after_p1 = read_local_state(s.page)["cards"]
+        for wid in batch10:
+            assert cards_after_p1[wid]["st"] == "new" and cards_after_p1[wid].get("reps", 0) == 0, (
+                f"Expected zero SRS mutation before graduation for {wid}, got {cards_after_p1[wid]}"
+            )
+
+        # Phase 2A Chunk 1 (4 words: SYN-S1-01, 05, 06, 07)
+        s.page.locator("[data-testid='new10-input-card']").wait_for(state="visible")
+        assert s.page.locator("[data-testid='new10-phase-stepper']").get_attribute("data-phase") == "chunk_input"
+        badge_2a = s.page.locator("[data-testid='new10-phase-badge']").inner_text()
+        assert "チャンク 1/2" in badge_2a and "1/4" in badge_2a, f"Unexpected 2A badge: {badge_2a!r}"
+        assert s.page.locator("[data-testid='new10-chunk-dots'] .new10-dot").count() == 4
+
+        # SYN-S1-01 has 3-axis hooks + phrase + audio; hooks MUST remain expanded even with quizOnlyMode=True
+        input_txt = s.page.locator("[data-testid='new10-input-card']").inner_text()
+        assert "議論" in input_txt and "BASE_KN_DISCUSS" in input_txt and "urban policy" in input_txt, (
+            f"Expected meaning + 3-axis hooks + phrase on Phase 2A input card, got: {input_txt!r}"
+        )
+        assert s.page.locator("[data-testid='new10-input-card'] .hook-panel").is_visible()
+        s.page.evaluate("() => { window.__spoken = []; }")
+        s.page.locator("[data-testid='new10-audio-btn']").click()
+        assert "discuss" in s.page.evaluate("() => window.__spoken"), "Expected audio button to speak headword"
+
+        # Word 2 of Chunk 1 (SYN-S1-05 apologize — no hk -> fallback hook box)
+        s.page.locator("[data-testid='new10-input-next']").click()
+        s.page.locator("[data-testid='new10-hook-fallback']").wait_for(state="visible")
+        # Advance through Words 2, 3, and 4 of Chunk 1 -> transitions to Phase 2B mini-check
+        s.page.locator("[data-testid='new10-input-next']").click()
+        s.page.locator("[data-testid='new10-input-next']").click()
+        s.page.keyboard.press("Space")
+
+        # Phase 2B Chunk 1 Mini-Check (4 shuffled words): miss 1st -> clear other 3 -> retry 1st -> clear
+        s.page.locator("[data-testid='new10-check-card']").wait_for(state="visible")
+        assert s.page.locator("[data-testid='new10-phase-stepper']").get_attribute("data-phase") == "chunk_check"
+        missed_hw = s.page.locator("[data-testid='new10-check-card'] .headword").inner_text().strip()
+        s.page.locator("[data-testid='new10-reveal-btn']").click()
+        s.page.locator("[data-testid='new10-check-answer']").wait_for(state="visible")
+        s.page.locator("[data-testid='new10-check-miss']").click()
+
+        for _ in range(3):
+            s.page.locator("[data-testid='new10-reveal-btn']").click()
+            s.page.locator("[data-testid='new10-check-clear']").click()
+
+        # Missed word must return inside Chunk 1 with retry badge
+        retry_badge = s.page.locator("[data-testid='new10-retry-badge']")
+        retry_badge.wait_for(state="visible")
+        assert "チャンク内リトライ" in retry_badge.inner_text()
+        assert s.page.locator("[data-testid='new10-check-card'] .headword").inner_text().strip() == missed_hw
+        s.page.locator("[data-testid='new10-reveal-btn']").click()
+        s.page.locator("[data-testid='new10-check-clear']").click()
+
+        # Transitions to Chunk 2 Input (3 words) -> verify pause & reload resume from localStorage draft!
+        s.page.locator("[data-testid='new10-input-card']").wait_for(state="visible")
+        assert "チャンク 2/2" in s.page.locator("[data-testid='new10-phase-badge']").inner_text()
+        assert s.page.locator("[data-testid='new10-chunk-dots'] .new10-dot").count() == 3
+
+        # Pause -> reload -> switch back to new10 -> resume status + reset button visible
+        s.page.locator("#focusExitBtn").click()
+        s.page.locator("[data-testid='new10-resume-status']").wait_for(state="visible")
+        s.page.locator("[data-testid='new10-reset-btn']").wait_for(state="visible")
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#modeBar button[data-mode='new10']").click()
+        resume_txt = s.page.locator("[data-testid='new10-resume-status']").inner_text()
+        assert "チャンク 2/2" in resume_txt and "覚える 7語" in resume_txt and "既知スキップ 3語" in resume_txt, (
+            f"Unexpected resume status after reload: {resume_txt!r}"
+        )
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("[data-testid='new10-input-card']").wait_for(state="visible")
+
+        # Complete Chunk 2 Input (3 words) + Chunk 2 Mini-Check (3 words)
+        for _ in range(3):
+            s.page.locator("[data-testid='new10-input-next']").click()
+        s.page.locator("[data-testid='new10-check-card']").wait_for(state="visible")
+        for _ in range(3):
+            s.page.locator("[data-testid='new10-reveal-btn']").click()
+            s.page.locator("[data-testid='new10-check-clear']").click()
+
+        # Phase 3 Summary Test (7 words): still ZERO SRS mutations before completion!
+        s.page.locator("[data-testid='new10-summary-card']").wait_for(state="visible")
+        assert s.page.locator("[data-testid='new10-phase-stepper']").get_attribute("data-phase") == "summary"
+        cards_mid_p3 = read_local_state(s.page)["cards"]
+        for wid in batch10:
+            assert cards_mid_p3[wid]["st"] == "new" and cards_mid_p3[wid].get("reps", 0) == 0
+
+        # Miss 1st summary word -> clear next 6 -> verify retry at end -> clear final word
+        summary_miss_hw = s.page.locator("[data-testid='new10-summary-card'] .headword").inner_text().strip()
+        s.page.locator("[data-testid='new10-reveal-btn']").click()
+        s.page.locator("[data-testid='new10-summary-answer']").wait_for(state="visible")
+        s.page.locator("[data-testid='new10-summary-miss']").click()
+        for _ in range(6):
+            s.page.locator("[data-testid='new10-reveal-btn']").click()
+            s.page.locator("[data-testid='new10-summary-clear']").click()
+        sum_retry = s.page.locator("[data-testid='new10-retry-badge']")
+        sum_retry.wait_for(state="visible")
+        assert "まとめリトライ" in sum_retry.inner_text()
+        assert s.page.locator("[data-testid='new10-summary-card'] .headword").inner_text().strip() == summary_miss_hw
+        s.page.locator("[data-testid='new10-reveal-btn']").click()
+        s.page.locator("[data-testid='new10-summary-clear']").click()
+
+        # Atomic graduation verification
+        s.page.locator("[data-testid='new10-complete-summary']").wait_for(state="visible")
+        assert not s.page.evaluate("() => document.body.classList.contains('focus-study-active')")
+        assert s.page.locator("[data-testid='new10-summary-skipped-count']").inner_text().strip() == "3語"
+        assert s.page.locator("[data-testid='new10-summary-learned-count']").inner_text().strip() == "7語"
+        assert s.page.evaluate("() => localStorage.getItem('systan_new10_draft_v1')") is None
+
+        cards_grad = read_local_state(s.page)["cards"]
+        skipped_ids = ["SYN-S1-02", "SYN-S1-03", "SYN-S1-04"]
+        learned_ids = [w for w in batch10 if w not in skipped_ids]
+        for wid in skipped_ids:
+            c = cards_grad[wid]
+            assert c["st"] == "review" and c["reps"] == 1 and c["lapses"] == 0 and c["fsrsS"] >= 8.0, (
+                f"Unexpected skipped graduation state for {wid}: {c}"
+            )
+        tri_count = 0
+        ok_count = 0
+        for wid in learned_ids:
+            c = cards_grad[wid]
+            assert c["reps"] == 1 and c["lapses"] == 0 and c["st"] in ("learning", "review"), (
+                f"Expected clean single graduation (reps=1, lapses=0) without FSRS inflation for {wid}: {c}"
+            )
+            if c["lastGrade"] == "tri":
+                tri_count += 1
+            elif c["lastGrade"] == "ok":
+                ok_count += 1
+        assert tri_count >= 1 and ok_count >= 5, (
+            f"Expected missed words graded tri (>=1) and clean words ok (>=5), got tri={tri_count}, ok={ok_count}"
+        )
+        assert _sum_daily_done(s.page) == done_before + 10, "Daily count must increment exactly once per word (10)"
+        s.assert_no_errors()
+
+    # 2. Edge cases: all skipped (0 unknown), <=4 unknown (1 chunk), 10 unknown (3+3+4) + reset, and new50 untouched
+    with env.new_session(init_script=speech_stub) as s:
+        boot_with_synthetic(s.page, s.base_url)
+
+        # 2a. All skipped (3 new words -> immediate graduation skipping Phase 2 & 3)
+        all_skip_ids = ["SYN-S3-23", "SYN-S3-24", "SYN-S3-25"]
+        _seed_new_words(s.page, all_skip_ids)
+        s.page.locator("#startSessionBtn").click()
+        for _ in range(3):
+            s.page.locator("[data-testid='new10-triage-skip']").click()
+        s.page.locator("[data-testid='new10-complete-summary']").wait_for(state="visible")
+        assert s.page.locator("[data-testid='new10-summary-skipped-count']").inner_text().strip() == "3語"
+        assert s.page.locator("[data-testid='new10-summary-learned-count']").inner_text().strip() == "0語"
+        st_skip = read_local_state(s.page)["cards"]
+        for wid in all_skip_ids:
+            assert st_skip[wid]["st"] == "review" and st_skip[wid]["reps"] == 1 and st_skip[wid]["lapses"] == 0
+
+        # 2b. <=4 unknown (3 new words -> single 1/1 chunk -> summary -> graduation)
+        small_ids = ["SYN-S3-26", "SYN-S3-27", "SYN-S3-28"]
+        _seed_new_words(s.page, small_ids)
+        s.page.locator("#startSessionBtn").click()
+        for _ in range(3):
+            s.page.locator("[data-testid='new10-triage-keep']").click()
+        s.page.locator("[data-testid='new10-input-card']").wait_for(state="visible")
+        assert "チャンク 1/1" in s.page.locator("[data-testid='new10-phase-badge']").inner_text()
+        for _ in range(3):
+            s.page.locator("[data-testid='new10-input-next']").click()
+        for _ in range(3):
+            s.page.locator("[data-testid='new10-reveal-btn']").click()
+            s.page.locator("[data-testid='new10-check-clear']").click()
+        s.page.locator("[data-testid='new10-summary-card']").wait_for(state="visible")
+        for _ in range(3):
+            s.page.locator("[data-testid='new10-reveal-btn']").click()
+            s.page.locator("[data-testid='new10-summary-clear']").click()
+        s.page.locator("[data-testid='new10-complete-summary']").wait_for(state="visible")
+        assert s.page.locator("[data-testid='new10-summary-learned-count']").inner_text().strip() == "3語"
+
+        # 2c. 10 unknown -> 3+3+4 chunks + draft reset (#resetNewAcqBtn)
+        batch10 = [f"SYN-S1-{i:02d}" for i in range(1, 11)]
+        _seed_new_words(s.page, batch10)
+        s.page.locator("#startSessionBtn").click()
+        for _ in range(10):
+            s.page.locator("[data-testid='new10-triage-keep']").click()
+        assert "チャンク 1/3" in s.page.locator("[data-testid='new10-phase-badge']").inner_text()
+        assert s.page.locator("[data-testid='new10-chunk-dots'] .new10-dot").count() == 3
+        draft = s.page.evaluate("() => JSON.parse(localStorage.getItem('systan_new10_draft_v1'))")
+        assert [len(ch) for ch in draft["chunks"]] == [3, 3, 4], f"Expected [3,3,4] chunks, got {draft['chunks']}"
+
+        # Pause & reset draft via #resetNewAcqBtn
+        s.page.locator("#focusExitBtn").click()
+        s.page.locator("[data-testid='new10-reset-btn']").click()
+        assert s.page.locator("[data-testid='new10-resume-status']").count() == 0
+        assert s.page.evaluate("() => localStorage.getItem('systan_new10_draft_v1')") is None
+
+        # 2d. new50 remains untouched (standard en2jp flashcard flow, NOT new10 triage)
+        s.page.locator("#modeBar button[data-mode='new50']").click()
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").wait_for(state="visible")
+        assert s.page.locator("[data-testid='new10-triage-card']").count() == 0
+        s.assert_no_errors()
+
+
+def test_T1_60_pattern_scoped_staged_ja2en_and_receptive_protection(env: TestEnv) -> None:
+    """Option 2: Pattern-scoped staged JA->EN (guided_ja2en + free_recall), zero-spoiler cues/hints, typed recall, quick scaffolds, and Receptive Protection."""
+    speech_stub = """(() => {
+        window.__spoken = [];
+        const stubSynth = {
+            cancel: () => {},
+            speak: (u) => { window.__spoken.push(String(u && u.text ? u.text : u || '')); },
+            getVoices: () => []
+        };
+        try { Object.defineProperty(window, 'speechSynthesis', { value: stubSynth, configurable: true }); }
+        catch (_) { window.speechSynthesis = stubSynth; }
+        window.SpeechSynthesisUtterance = function(t) { this.text = t; this.lang = 'en-US'; };
+    })();"""
+
+    def _local_today_offsets(page, offsets: list[int]) -> dict[int, str]:
+        raw = page.evaluate(
+            """(offs) => {
+                const res = {};
+                for (const off of offs) {
+                    const d = new Date();
+                    d.setHours(0, 0, 0, 0);
+                    d.setDate(d.getDate() + off);
+                    res[off] = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                }
+                return res;
+            }""",
+            offsets,
+        )
+        return {int(k): v for k, v in raw.items()}
+
+    def _seed_cards(page, card_specs: dict[str, dict], custom_words: list[dict] | None = None) -> None:
+        page.evaluate(
+            """([specs, customs]) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                for (const k of Object.keys(st.cards)) {
+                    st.cards[k].due = '2099-12-31';
+                    st.cards[k].dueTs = 0;
+                }
+                if (customs) st.customWords = customs;
+                for (const [wid, spec] of Object.entries(specs)) {
+                    st.cards[wid] = Object.assign({
+                        st: 'review', step: 2, iv: 4, ef: 2.3, fsrsS: 4.0, fsrsD: 5.0,
+                        reps: 2, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                        lastReviewTs: Date.now() - 3 * 86400000,
+                        masteredFreeRecall: false, masteredReceptive: false,
+                        guidedPassed: false, prodStepDown: '', lastFailType: '',
+                        due: '2099-12-31', dueTs: 0, note: ''
+                    }, spec);
+                }
+                st.adaptiveApplied = true;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            [card_specs, custom_words],
+        )
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#tab-study.active").wait_for(state="visible")
+
+    # 1. Track B: Non-pattern words NEVER enter guided_ja2en or free_recall in auto mode + masteredReceptive
+    with env.new_session(init_script=speech_stub) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        today = _local_today_offsets(s.page, [0])[0]
+        _seed_cards(
+            s.page,
+            {
+                "SYN-S4-29": {"reps": 6, "fsrsS": 30.0, "iv": 30, "due": today},
+                "SYN-S5-33": {"reps": 4, "fsrsS": 16.0, "iv": 16, "due": today},
+                "SYN-S5-34": {"reps": 2, "fsrsS": 3.0, "iv": 3, "due": today},
+                "CUSTOM-NOPAT": {"reps": 5, "fsrsS": 24.0, "iv": 24, "due": today},
+            },
+            custom_words=[
+                {
+                    "id": "CUSTOM-NOPAT", "s": 1, "n": 9701, "w": "vivid",
+                    "ipa": "", "pos": "形容詞", "ph": "", "m": "鮮やかな",
+                    "rel": "", "mk": "", "dt": [], "b": "B9701-9750",
+                }
+            ],
+        )
+        bd = s.page.locator("[data-testid='adaptive-breakdown']").inner_text()
+        assert "ガイド日→英" not in bd and "白紙記述" not in bd, (
+            f"Non-pattern words must NEVER enter guided_ja2en/free_recall in auto mode: {bd!r}"
+        )
+        assert "実戦4択" in bd and "穴埋め" in bd, f"Expected receptive modes for non-pattern words: {bd!r}"
+
+        s.page.locator("#startSessionBtn").click()
+        for _ in range(4):
+            assert s.page.locator("[data-testid='guided-ja2en-front']").count() == 0
+            assert s.page.locator("[data-testid='free-recall-front']").count() == 0
+            if s.page.locator("#studyMcqChoicesGrid").count() > 0:
+                s.page.locator("#studyMcqChoicesGrid .mcq-btn").first.click()
+                s.page.locator("#studyMcqFeedback").wait_for(state="visible")
+                s.page.locator("#gradeOk").click()
+            else:
+                s.page.locator("#revealBtn").click()
+                s.page.locator("#gradeOk").click()
+
+        st_after = read_local_state(s.page)["cards"]
+        assert st_after["SYN-S4-29"].get("masteredReceptive") is True, (
+            f"Expected high-stability non-pattern word to set masteredReceptive=True: {st_after['SYN-S4-29']}"
+        )
+        s.assert_no_errors()
+
+    # 2. Track A: guided_ja2en front cues, ZERO-SPOILER check (front + all 4 hints + audio key guard),
+    #    and typed recall statuses (exact / close / word_only / partial / mismatch / empty reveal)
+    with env.new_session(init_script=speech_stub) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        today = _local_today_offsets(s.page, [0])[0]
+
+        _seed_cards(s.page, {"SYN-S1-11": {"reps": 4, "fsrsS": 15.0, "iv": 15, "due": today}})
+        s.page.locator("#startSessionBtn").click()
+
+        front = s.page.locator("[data-testid='guided-ja2en-front']")
+        front.wait_for(state="visible")
+        tier = s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
+        assert "応用Lv.3" in tier and "ガイド日→英" in tier, f"Unexpected tier badge: {tier!r}"
+        assert s.page.locator("[data-testid='receptive-protection-badge']").is_visible()
+        pat_cue = s.page.locator("[data-testid='guided-ja2en-pat-cue']").inner_text()
+        assert "AにBを提供する" in pat_cue, f"Expected Japanese pattern cue, got {pat_cue!r}"
+        scaf_txt = s.page.locator("[data-testid='guided-ja2en-scaffold']").inner_text()
+        assert "p______" in scaf_txt and "7文字" in scaf_txt and "w___" in scaf_txt, (
+            f"Expected masked initial/length/pattern scaffold, got {scaf_txt!r}"
+        )
+
+        # Zero-spoiler check on front AND audio key 'a' guard AND no input autofocus
+        front_txt = front.inner_text()
+        assert not re.search(r"\bprovide\b", front_txt, re.I), f"Answer leaked on guided_ja2en front: {front_txt!r}"
+        assert not re.search(r"\bwith\b", front_txt, re.I), f"Preposition leaked on guided_ja2en front: {front_txt!r}"
+        assert s.page.evaluate("() => document.activeElement?.id") != "studyRecallInput"
+        s.page.evaluate("() => { window.__spoken = []; }")
+        s.page.keyboard.press("a")
+        assert s.page.evaluate("() => window.__spoken") == [], "Pressing 'a' pre-reveal in guided_ja2en must not leak audio"
+
+        # Click all 4 manual hint steps and verify ZERO answer/preposition spoiler leak
+        for step in range(1, 5):
+            s.page.locator(f"#studyHintsHost button[data-hstep='{step}']").click()
+        hints_txt = s.page.locator("#studyHintsHost").inner_text()
+        assert not re.search(r"\bprovide\b", hints_txt, re.I), f"Headword leaked in guided_ja2en hints: {hints_txt!r}"
+        assert not re.search(r"\bwith\b", hints_txt, re.I), f"Preposition leaked in guided_ja2en hints: {hints_txt!r}"
+
+        # Typed recall statuses on guided_ja2en: exact, close, word_only, partial, empty reveal
+        def _check_typed(wid: str, text: str, expected_status: str | None) -> None:
+            _seed_cards(s.page, {wid: {"reps": 4, "fsrsS": 15.0, "iv": 15, "due": today}})
+            s.page.locator("#startSessionBtn").click()
+            inp = s.page.locator("[data-testid='typed-recall-input']")
+            inp.wait_for(state="visible")
+            if text:
+                inp.fill(text)
+                inp.press("Enter")
+                fb = s.page.locator("[data-testid='typed-recall-feedback']")
+                fb.wait_for(state="visible")
+                assert fb.get_attribute("data-status") == expected_status, (
+                    f"Input {text!r} on {wid}: expected {expected_status}, got {fb.get_attribute('data-status')}"
+                )
+            else:
+                s.page.locator("#revealBtn").click()
+                s.page.locator("#answerArea").wait_for(state="visible")
+                assert s.page.locator("[data-testid='typed-recall-feedback']").count() == 0
+
+        _check_typed("SYN-S1-11", "provide A with B", "exact")
+        _check_typed("SYN-S1-11", "provid A with B", "close")
+        assert "recommended" in (s.page.locator("#gradeTri").get_attribute("class") or "").split()
+        _check_typed("SYN-S1-11", "provide", "word_only")
+        assert "recommended" in (s.page.locator("#gradeTri").get_attribute("class") or "").split()
+        _check_typed("SYN-S1-11", "provide A to B", "partial")
+        assert "recommended" in (s.page.locator("#gradeTri").get_attribute("class") or "").split()
+        _check_typed("SYN-S1-11", "", None)
+        assert "正解の型" in s.page.locator("#answerArea").inner_text()
+
+        # Transitive trap mismatch ('discuss about' -> mismatch + #gradeX recommended)
+        _check_typed("SYN-S1-01", "discuss about", "mismatch")
+        assert "recommended" in (s.page.locator("#gradeX").get_attribute("class") or "").split()
+
+        # Non-verb pattern-bearing word ('SYN-S4-30 despite') also gets guided_ja2en & exact match
+        _check_typed("SYN-S4-30", "despite A", "exact")
+        s.assert_no_errors()
+
+    # 3. Promotion guided_ja2en -> free_recall (via guidedPassed) + free_recall quick scaffold chips
+    with env.new_session(init_script=speech_stub) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        today = _local_today_offsets(s.page, [0])[0]
+        _seed_cards(s.page, {"SYN-S1-11": {"reps": 4, "fsrsS": 15.0, "iv": 15, "due": today}})
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("[data-testid='typed-recall-input']").fill("provide A with B")
+        s.page.locator("[data-testid='typed-recall-input']").press("Enter")
+        s.page.locator("#gradeOk").click()
+
+        c_after_guided = read_local_state(s.page)["cards"]["SYN-S1-11"]
+        assert c_after_guided.get("guidedPassed") is True and c_after_guided["reps"] == 5
+
+        # Force due today (keeping s>=14, reps=5, guidedPassed=True) -> promotes to Lv.4 free_recall
+        s.page.evaluate(
+            """(today) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                st.cards['SYN-S1-11'].due = today;
+                st.cards['SYN-S1-11'].dueTs = 0;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            today,
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+
+        fr_front = s.page.locator("[data-testid='free-recall-front']")
+        fr_front.wait_for(state="visible")
+        tier_fr = s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
+        assert "応用Lv.4" in tier_fr and "白紙記述" in tier_fr, f"Expected Lv.4 free_recall, got {tier_fr!r}"
+        assert not s.page.locator("[data-testid='quick-scaffold-slot']").is_visible()
+        assert not re.search(r"\bprovide\b|\bwith\b", fr_front.inner_text(), re.I)
+
+        # Quick scaffold buttons reveal masked initial/length & pattern skeleton without leaking full answer
+        s.page.locator("[data-testid='quick-scaffold-initial']").click()
+        slot = s.page.locator("[data-testid='quick-scaffold-slot']")
+        slot.wait_for(state="visible")
+        assert "p______" in slot.inner_text() and "7文字" in slot.inner_text()
+        assert s.page.locator("[data-testid='quick-scaffold-initial']").is_disabled()
+        s.page.locator("[data-testid='quick-scaffold-pattern']").click()
+        assert "w___" in slot.inner_text()
+        assert not re.search(r"\bprovide\b|\bwith\b", slot.inner_text(), re.I)
+        s.assert_no_errors()
+
+    # 4. Receptive Protection on free_recall & guided_ja2en fail (x), Undo, sameSessionRepeat integrity,
+    #    gentle step-down on reload, Leech protection, and normal receptive fail contrast.
+    with env.new_session(init_script=speech_stub) as s:
+        boot_with_synthetic(s.page, s.base_url)
+        dates = _local_today_offsets(s.page, [0, 1])
+        today, tomorrow = dates[0], dates[1]
+
+        _seed_cards(
+            s.page,
+            {
+                "SYN-S1-11": {
+                    "reps": 5, "fsrsS": 24.0, "recS": 24.0, "iv": 24,
+                    "lapses": 4, "guidedPassed": True, "due": today,
+                }
+            },
+        )
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("[data-testid='free-recall-front']").wait_for(state="visible")
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeX").click()
+
+        # Verify Receptive Protection after free_recall 'x'
+        c_prot1 = read_local_state(s.page)["cards"]["SYN-S1-11"]
+        assert c_prot1["fsrsS"] >= 24.0 * 0.85 - 0.01, f"Expected protected fsrsS >= 20.4, got {c_prot1['fsrsS']}"
+        assert c_prot1["recS"] == 24.0
+        assert c_prot1["st"] == "review", f"Must NOT drop to relearning on productive miss: {c_prot1}"
+        assert c_prot1["lapses"] == 4 and not c_prot1.get("leechSuspended"), (
+            f"Productive miss must NOT increment receptive lapses or trigger Leech suspend: {c_prot1}"
+        )
+        assert c_prot1.get("prodLapses") == 1
+        assert c_prot1.get("lastFailType") == "productive"
+        assert c_prot1.get("prodStepDown") == "guided_ja2en"
+        assert c_prot1["due"] == tomorrow
+
+        # Spliced in-session retry must be guided_ja2en (再挑戦)
+        s.page.locator("[data-testid='guided-ja2en-front']").wait_for(state="visible")
+        assert "ガイド日→英" in s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
+
+        # Undo restores exact pre-fail card and returns to free_recall
+        s.page.locator("#focusUndoBtn").click()
+        s.page.locator("[data-testid='free-recall-front']").wait_for(state="visible")
+        c_undone = read_local_state(s.page)["cards"]["SYN-S1-11"]
+        assert c_undone["fsrsS"] == 24.0 and c_undone.get("prodStepDown", "") == "" and c_undone["due"] == today
+
+        # Re-fail free_recall -> pass in-session sameSessionRepeat guided_ja2en retry -> verify NO inflation / step-down kept!
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeX").click()
+        s_after_x1 = read_local_state(s.page)["cards"]["SYN-S1-11"]["fsrsS"]
+        s.page.locator("[data-testid='guided-ja2en-front']").wait_for(state="visible")
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeOk").click()
+        c_after_retry1 = read_local_state(s.page)["cards"]["SYN-S1-11"]
+        assert c_after_retry1["fsrsS"] <= s_after_x1 + 0.01, (
+            f"sameSessionRepeat retry must NOT inflate fsrsS after productive miss: before={s_after_x1}, after={c_after_retry1['fsrsS']}"
+        )
+        assert c_after_retry1["due"] == tomorrow, f"Expected due to remain tomorrow after in-session retry, got {c_after_retry1['due']}"
+        assert c_after_retry1.get("prodStepDown") == "guided_ja2en", (
+            f"Expected prodStepDown='guided_ja2en' preserved for tomorrow's review: {c_after_retry1}"
+        )
+
+        # Simulate next day (due=today): honors prodStepDown='guided_ja2en' (NOT dropped to en2jp)
+        s.page.evaluate(
+            """(today) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                st.cards['SYN-S1-11'].due = today;
+                st.cards['SYN-S1-11'].dueTs = 0;
+                st.cards['SYN-S1-11'].lastReviewTs = Date.now() - 86400000;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            today,
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("[data-testid='guided-ja2en-front']").wait_for(state="visible")
+        assert "ガイド日→英（再定着）" in s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
+
+        # Fail guided_ja2en -> receptive floor protects fsrsS >= recFloor*0.75 (18.0), steps down to pat_cloze
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeX").click()
+        c_prot2 = read_local_state(s.page)["cards"]["SYN-S1-11"]
+        assert c_prot2["fsrsS"] >= 24.0 * 0.75 - 0.01, f"Expected recS floor protection >= 18.0, got {c_prot2['fsrsS']}"
+        assert c_prot2["st"] == "review" and c_prot2["lapses"] == 4 and not c_prot2.get("leechSuspended")
+        assert c_prot2.get("prodStepDown") == "pat_cloze" and c_prot2["due"] == tomorrow
+        assert "型穴埋め" in s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
+
+        # Pass in-session pat_cloze retry -> still preserves tomorrow step-down
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeOk").click()
+        c_after_retry2 = read_local_state(s.page)["cards"]["SYN-S1-11"]
+        assert c_after_retry2.get("prodStepDown") == "pat_cloze" and c_after_retry2["due"] == tomorrow
+
+        # Next day: pat_cloze (再定着) -> pass clears prodStepDown
+        s.page.evaluate(
+            """(today) => {
+                const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+                st.cards['SYN-S1-11'].due = today;
+                st.cards['SYN-S1-11'].dueTs = 0;
+                st.cards['SYN-S1-11'].lastReviewTs = Date.now() - 86400000;
+                localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+            }""",
+            today,
+        )
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#startSessionBtn").click()
+        assert "型穴埋め（再定着）" in s.page.locator("[data-testid='adaptive-tier-badge']").inner_text()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeOk").click()
+        c_cleared = read_local_state(s.page)["cards"]["SYN-S1-11"]
+        assert c_cleared.get("prodStepDown") == "" and c_cleared.get("lastFailType") == ""
+
+        # Contrast: normal receptive fail on en2jp DOES reset to relearning & increment lapses
+        _seed_cards(s.page, {"SYN-S1-05": {"reps": 1, "fsrsS": 8.0, "recS": 8.0, "iv": 8, "lapses": 0, "due": today}})
+        s.page.locator("#startSessionBtn").click()
+        s.page.locator("#revealBtn").click()
+        s.page.locator("#gradeX").click()
+        c_rec_fail = read_local_state(s.page)["cards"]["SYN-S1-05"]
+        assert c_rec_fail["st"] == "relearning" and c_rec_fail["lapses"] == 1
+        assert c_rec_fail.get("lastFailType") == "receptive" and c_rec_fail["fsrsS"] < 4.0
+        s.assert_no_errors()
+
 
 
 

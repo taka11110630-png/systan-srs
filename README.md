@@ -4,7 +4,9 @@ Tablet-ready single-file PWA shell for spaced-repetition English vocabulary & gr
 (**Bring-Your-Own private data JSON** — no copyrighted textbook/word data or generated packs are embedded in this repository.)
 
 ## Key Features
-- **今日の復習 (`tab-study`)**: 自動間隔管理（SRS）・渋滞ブレーキ（100語超で自動警告）・2秒即答バー・3軸記憶フック・単語の型表示
+- **今日の復習 (`tab-study`)**: FSRS自動間隔管理・渋滞ブレーキ（100語超で自動警告）・2秒即答バー・3軸記憶フック・単語の型表示
+  - **新規 +10語（3フェーズ小分け定着ループ）**: Phase 1（サッと仕分け）→ Phase 2（3〜4語マイクロチャンクの音声・意味・3軸フックインプット＆直後ミニ確認）→ Phase 3（まとめ確認テスト・完了時にSRSへ1回だけ綺麗に卒業登録）
+  - **型あり重要語限定の段階的 日→英 & 受信保護**: 型あり語は `英→日 → 型穴埋め → 4択 → ガイド日→英（頭文字・文字数・型の骨格＋タイピング想起） → 白紙記述` と段階昇格し、型なし語は受信系モードに留めます。日→英でミスしても英→日受信安定性を守る受信保護付き。
 - **🔁 周回特訓 (`tab-loop`)**: PWA高速周回 × 旧帝大・AI弱点特訓ハイブリッド
   - **🅰 おまかせ4周スパイラル**: `Round 1 ⚡10秒仕分け(英[型]→日)` → `Round 2 🧩3軸記憶フック工房` → `Round 3 🔄逆引きアウトプット(日→英＋動詞の型・交互配置)` → `Round 4 📝入試4択穴埋め`
   - **🅱 単発フォーカス演習**: 英(型)→日 / 日→英(型) / 入試4択道場 / フック工房を1形式だけでも即座に演習

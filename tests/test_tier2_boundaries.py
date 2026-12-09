@@ -83,7 +83,58 @@ def test_T2_02_xss_payloads_never_execute(env: TestEnv) -> None:
         start_loop_session(s.page)
         if s.page.locator("#mcqChoicesGrid button[data-cidx]").count() > 0:
             s.page.locator("#mcqChoicesGrid button[data-cidx]").first.click()
-        s.page.wait_for_timeout(200)
+        s.page.wait_for_timeout(150)
+
+        # Study tab: guided_ja2en (front + hints) & new10 (triage + Phase 2A input card) with XSS payloads
+        switch_tab(s.page, "study")
+        s.page.evaluate("""() => {
+            const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+            const d = new Date(); d.setHours(0, 0, 0, 0);
+            const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            for (const k of Object.keys(st.cards)) {
+                st.cards[k].due = '2099-12-31';
+                st.cards[k].dueTs = 0;
+            }
+            const xssId = Object.keys(st.cards).find(k => k.includes('XSS-1'));
+            if (xssId) {
+                st.cards[xssId] = {
+                    st: 'review', step: 3, iv: 16, ef: 2.3, fsrsS: 16.0, fsrsD: 5.0,
+                    reps: 4, lapses: 0, streakFast: 0, lastGrade: 'ok',
+                    lastReviewTs: Date.now() - 3 * 86400000, due: today, dueTs: 0, note: ''
+                };
+            }
+            st.adaptiveApplied = true;
+            localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+        }""")
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        if s.page.locator("#startSessionBtn").is_visible():
+            s.page.locator("#startSessionBtn").click()
+        if s.page.locator("#studyHintsHost button[data-hstep='1']").count() > 0:
+            s.page.locator("#studyHintsHost button[data-hstep='1']").click()
+        if s.page.locator("#focusExitBtn").is_visible():
+            s.page.locator("#focusExitBtn").click()
+
+        # Reset XSS-1 to 'new' and walk new10 triage peek + Phase 2A input card
+        s.page.evaluate("""() => {
+            const st = JSON.parse(localStorage.getItem('systan_srs_state_v2'));
+            for (const k of Object.keys(st.cards)) {
+                st.cards[k].st = k.includes('XSS-1') ? 'new' : 'review';
+                st.cards[k].due = '2099-12-31';
+            }
+            localStorage.removeItem('systan_new10_draft_v1');
+            localStorage.setItem('systan_srs_state_v2', JSON.stringify(st));
+        }""")
+        s.page.reload(wait_until="domcontentloaded")
+        s.page.locator("#tab-study.active").wait_for(state="visible")
+        s.page.locator("#modeBar button[data-mode='new10']").click()
+        if s.page.locator("#startSessionBtn").is_visible():
+            s.page.locator("#startSessionBtn").click()
+        if s.page.locator("[data-testid='new10-triage-peek-btn']").is_visible():
+            s.page.locator("[data-testid='new10-triage-peek-btn']").click()
+        if s.page.locator("[data-testid='new10-triage-keep']").is_visible():
+            s.page.locator("[data-testid='new10-triage-keep']").click()
+        s.page.wait_for_timeout(150)
 
         xss_val = s.page.evaluate("() => window.__xss")
         assert xss_val is None, f"B7 XSS vulnerability triggered! window.__xss = {xss_val!r}"

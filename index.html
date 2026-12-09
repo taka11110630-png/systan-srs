@@ -771,6 +771,146 @@
     gap: 6px; padding: 5px 8px; border-radius: 8px; background: var(--surface-2);
     font-size: 12px;
   }
+
+  /* Option 1A: new10 3-Phase Micro-Chunk Acquisition Loop */
+  .new10-stepper {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    margin-bottom: 12px;
+  }
+  .new10-step {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 7px 10px; display: flex; flex-direction: column; gap: 1px;
+    opacity: 0.68; transition: all 0.15s ease; text-align: left; min-width: 0;
+  }
+  .new10-step.active {
+    opacity: 1; border-color: var(--accent); background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .new10-step.done { opacity: 0.92; border-color: var(--ok-fg); background: var(--ok-bg); }
+  .new10-step-num { font-size: 10px; font-weight: 800; color: var(--ink-muted); letter-spacing: 0.03em; }
+  .new10-step.active .new10-step-num { color: var(--accent); }
+  .new10-step.done .new10-step-num { color: var(--ok-fg); }
+  .new10-step-title { font-size: 12px; font-weight: 800; color: var(--ink); word-break: break-word; }
+
+  .new10-chunk-dots {
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    margin: 4px 0 10px; flex-wrap: wrap;
+  }
+  .new10-dot {
+    width: 28px; height: 8px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .new10-dot.done { background: var(--ok-fg); border-color: var(--ok-fg); }
+  .new10-dot.current { background: var(--accent); border-color: var(--accent); }
+
+  .new10-triage-tally {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    padding: 7px 12px; border-radius: 10px; background: var(--surface-2);
+    border: 1px solid var(--border); font-size: 12.5px; font-weight: 700;
+    margin-bottom: 8px;
+  }
+  .new10-action-row {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    width: 100%; max-width: 520px; margin: 12px auto 0;
+  }
+  @media (max-width: 480px) { .new10-action-row { grid-template-columns: 1fr; } }
+  .new10-action-btn {
+    padding: 13px 14px; font-size: 14.5px; font-weight: 800; border-radius: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .new10-action-btn.skip-btn {
+    background: var(--ok-bg); border: 2px solid var(--ok-fg); color: var(--ok-fg);
+  }
+  .new10-action-btn.miss-btn {
+    background: var(--x-bg); border: 2px solid var(--x-fg); color: var(--x-fg);
+  }
+  .new10-action-sub { font-size: 11px; font-weight: 600; opacity: 0.85; }
+  .new10-hook-fallback {
+    background: var(--surface-2); border: 1px dashed var(--border);
+    border-radius: 11px; padding: 11px 14px; font-size: 13px; color: var(--ink-muted);
+    word-break: break-word;
+  }
+  .new10-phase-preview {
+    width: 100%; max-width: 460px; text-align: left;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 11px 14px; font-size: 12.5px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .new10-resume-box {
+    width: 100%; max-width: 460px;
+    background: var(--tri-bg); border: 1px solid var(--tri-fg);
+    border-radius: 11px; padding: 9px 13px; font-size: 12.5px; font-weight: 700;
+    color: var(--ink); word-break: break-word;
+  }
+  .new10-summary-kpis {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    width: 100%; max-width: 420px;
+  }
+  .new10-kpi-card {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 14px; text-align: center;
+  }
+  .new10-kpi-val { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  @media (max-width: 680px) {
+    body.focus-study-active #new10Actions {
+      position: sticky;
+      bottom: calc(8px + env(safe-area-inset-bottom));
+      z-index: 25;
+      background: var(--surface);
+      padding: 8px 6px 4px;
+      border-top: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 -4px 14px rgba(0,0,0,0.08);
+    }
+  }
+
+  /* Option 2: Pattern-Scoped Staged JA->EN (guided_ja2en & free_recall scaffolds) */
+  .receptive-prot-badge {
+    border: 1px solid rgba(5, 150, 105, 0.35);
+  }
+  .guided-ctx-ja {
+    margin: 7px auto 0; max-width: 580px; padding: 7px 12px; border-radius: 9px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    font-size: 13px; color: var(--ink); font-weight: 600; word-break: break-word;
+  }
+  .guided-scaffold-box {
+    margin: 10px auto 2px; max-width: 580px; padding: 10px 14px; border-radius: 12px;
+    background: var(--accent-soft); border: 1.5px solid rgba(37, 99, 235, 0.28);
+    display: flex; flex-direction: column; gap: 6px; text-align: center;
+    word-break: break-word;
+  }
+  .guided-scaffold-chips {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; align-items: center;
+  }
+  .guided-scaffold-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 11px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 14px; font-weight: 800; color: var(--ink); letter-spacing: 0.03em;
+  }
+  .guided-scaffold-phrase {
+    font-size: 13px; font-weight: 700; color: var(--ink-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .quick-scaffold-bar {
+    margin: 10px auto 2px; max-width: 520px;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 7px;
+  }
+  .quick-scaffold-btn {
+    font-size: 12px; font-weight: 700; padding: 5px 11px; min-height: 32px;
+    border-radius: 999px; border: 1px solid var(--accent);
+    color: var(--accent); background: var(--accent-soft);
+  }
+  .quick-scaffold-btn.unlocked, .quick-scaffold-btn:disabled {
+    opacity: 0.55; border-color: var(--border); color: var(--ink-muted); background: var(--surface-2);
+    cursor: default;
+  }
+  .quick-scaffold-slot {
+    margin: 6px auto 0; max-width: 520px;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+  }
 </style>
 </head>
 <body>
@@ -1109,7 +1249,7 @@
       <div class="forecast-grid" id="forecastChart"></div>
       <div class="muted" style="font-size:12px; background:var(--surface-2); padding:10px 12px; border-radius:10px;">
         <strong>FSRS × 検索強度ルール</strong>:
-        <span class="badge ok">Good / Easy</span> 安定性Sをモード係数(英→日0.65 / 4択0.6 / 穴埋め0.85 / 白紙記述1.2)で補正 ／
+        <span class="badge ok">Good / Easy</span> 安定性Sをモード係数(英→日0.65 / 4択0.6 / 穴埋め0.85 / ガイド日→英1.0 / 白紙記述1.2)で補正 ／
         <span class="badge tri">Hard</span> 粘って想起（ヒント≥2 or 時間&gt;1.5倍） ／
         <span class="badge x">Again</span> 3〜5枚後に遅延再テスト
       </div>
@@ -1334,12 +1474,18 @@ const EMBEDDED_BUNDLE = null;
 <script>
 (() => {
   const STORAGE_KEY = "systan_srs_state_v2";
+  const NEW_ACQ_DRAFT_KEY = "systan_new10_draft_v1";
   const IDB_NAME = "systan_srs_db";
   const IDB_STORE = "bundles";
   const DAY_MS = 86400000;
   const MIN_MS = 60000;
 
   let BUNDLE = EMBEDDED_BUNDLE;
+  let newAcq = null;
+  let newAcqUndoStack = [];
+  function clearNewAcqDraft() {
+    try { localStorage.removeItem(NEW_ACQ_DRAFT_KEY); } catch (_) {}
+  }
 
   // --- IndexedDB helpers for Tablet BYO-data caching ---
   function openDB() {
@@ -1352,6 +1498,9 @@ const EMBEDDED_BUNDLE = null;
     });
   }
   async function saveBundleToIDB(bundleObj) {
+    newAcq = null;
+    newAcqUndoStack = [];
+    clearNewAcqDraft();
     try {
       const db = await openDB();
       await new Promise((res, rej) => {
@@ -1980,7 +2129,28 @@ const EMBEDDED_BUNDLE = null;
     let cur = 0;
     let total = 0;
 
-    if (src === "study" && typeof sessionStarted !== "undefined" && sessionStarted && sessionQueue.length > 0 && sessionIndex < sessionQueue.length) {
+    if (src === "study" && typeof sessionStarted !== "undefined" && sessionStarted && currentMode === "new10" && newAcq && newAcq.phase !== "done") {
+      active = true;
+      if (newAcq.phase === "triage") {
+        title = "① 仕分け（新規10語）";
+        total = Math.max(1, newAcq.words.length);
+        cur = Math.min(total, newAcq.triageIdx + 1);
+      } else if (newAcq.phase === "chunk_input") {
+        const ch = newAcq.chunks[newAcq.chunkIdx] || [];
+        title = `② インプット (チャンク ${newAcq.chunkIdx + 1}/${Math.max(1, newAcq.chunks.length)})`;
+        total = Math.max(1, ch.length);
+        cur = Math.min(total, newAcq.inputIdx + 1);
+      } else if (newAcq.phase === "chunk_check") {
+        const ch = newAcq.chunks[newAcq.chunkIdx] || [];
+        title = `② ミニ確認 (チャンク ${newAcq.chunkIdx + 1}/${Math.max(1, newAcq.chunks.length)})`;
+        total = Math.max(1, ch.length);
+        cur = Math.min(total, newAcq.chunkCleared.length + 1);
+      } else {
+        title = "③ まとめテスト（新規10語）";
+        total = Math.max(1, newAcq.unknownIds.length);
+        cur = Math.min(total, newAcq.summaryCleared.length + 1);
+      }
+    } else if (src === "study" && typeof sessionStarted !== "undefined" && sessionStarted && sessionQueue.length > 0 && sessionIndex < sessionQueue.length) {
       active = true;
       title = (typeof customBatchLabel !== "undefined" && customBatchLabel) || (typeof MODE_LABELS !== "undefined" && MODE_LABELS[currentMode]) || "今日の復習";
       cur = sessionIndex + 1;
@@ -2025,7 +2195,7 @@ const EMBEDDED_BUNDLE = null;
       if (undoEl) {
         if (src === "study") {
           undoEl.style.display = "";
-          undoEl.disabled = !undoStack.length;
+          undoEl.disabled = currentMode === "new10" ? !newAcqUndoStack.length : !undoStack.length;
         } else {
           undoEl.style.display = "none";
         }
@@ -2037,6 +2207,7 @@ const EMBEDDED_BUNDLE = null;
     if (src === "study" && sessionStarted) {
       sessionStarted = false;
       stopLatency();
+      if (currentMode === "new10" && newAcq && newAcq.phase !== "done") saveNewAcqDraft();
       renderStudy();
     } else if (src === "loop" && typeof loopState !== "undefined" && loopState.started) {
       flushDebouncedSave();
@@ -3093,6 +3264,7 @@ const EMBEDDED_BUNDLE = null;
     multiple_choice: 0.6,
     recognition: 0.65,
     fill_in_blank: 0.85,
+    guided_ja2en: 1.0,
     free_recall: 1.2
   };
   const FSRS_GRADE_NUM = { x: 1, tri: 2, ok: 3, easy: 4 };
@@ -3203,6 +3375,7 @@ const EMBEDDED_BUNDLE = null;
       const passMs = getLatThresholds("mcq").pass || 8000;
       return Math.max(4.0, +(passMs / 1000).toFixed(2)); // default 8.0s
     }
+    if (cardMode === "guided_ja2en") return 11.0 + typingBonusSec;
     if (cardMode === "free_recall" || cardMode === "ja2en") return 12.0 + typingBonusSec;
     return 8.0 + typingBonusSec;
   }
@@ -3215,8 +3388,13 @@ const EMBEDDED_BUNDLE = null;
     return "easy";
   }
 
-  function isMasteredCard(c) {
-    return Boolean(c && (c.fsrsS || c.iv || 0) >= 21 && c.masteredFreeRecall);
+  function isMasteredCard(c, w = null) {
+    if (!c) return false;
+    const s = c.fsrsS || c.iv || 0;
+    if (s < 21) return false;
+    if (c.masteredFreeRecall) return true;
+    if (w && !isProductiveJa2EnWord(w) && c.masteredReceptive) return true;
+    return false;
   }
 
   function previewNext(card, grade, latencyMs = 1500, opts = {}) {
@@ -3271,6 +3449,54 @@ const EMBEDDED_BUNDLE = null;
       } else {
         sForget = FSRS_W[0];
       }
+
+      // 受信保護（guided_ja2en / free_recall でのミスは英→日受信安定性を守って1段階だけステップダウン）
+      if (opts.protectReceptive) {
+        const recFloor = (c.recS && c.recS > 0) ? c.recS : sBefore;
+        const sProtected = sBefore > 0
+          ? +Math.min(sBefore, Math.max(sForget, sBefore * 0.85, recFloor * 0.75)).toFixed(3)
+          : FSRS_W[0];
+        const dGentle = +clamp(dBefore + 0.2, 1, 10).toFixed(4);
+        const stepDown = opts.stepDownTarget !== undefined
+          ? opts.stepDownTarget
+          : (opts.cardMode === "free_recall"
+            ? "guided_ja2en"
+            : (opts.stepDownFallback || "pat_cloze"));
+        const protLabel = stepDown === "guided_ja2en"
+          ? "1日後 (ガイド日→英へ・受信保護)"
+          : stepDown === "pat_cloze"
+            ? "1日後 (型穴埋めへ・受信保護)"
+            : stepDown === "cloze"
+              ? "1日後 (穴埋めへ・受信保護)"
+              : "1日後 (受信保護)";
+        return {
+          label: protLabel,
+          next: {
+            ...c,
+            st: sBefore >= 3 ? "review" : "learning",
+            iv: 1,
+            ef: Math.max(1.50, +((c.ef || 2.3) - 0.05).toFixed(2)),
+            lapses: c.lapses || 0,
+            prodLapses: (c.prodLapses || 0) + 1,
+            streakFast: 0,
+            lastGrade: "x",
+            lastFailType: "productive",
+            leechSuspended: Boolean(c.leechSuspended),
+            due: todayStr(1),
+            dueTs: 0,
+            fsrsS: sProtected,
+            recS: +Math.max(recFloor, sProtected).toFixed(3),
+            fsrsD: dGentle,
+            lastReviewTs: Date.now(),
+            masteredFreeRecall: false,
+            guidedPassed: false,
+            prodStepDown: stepDown,
+            ...(introducedOn ? { introducedOn } : {}),
+            ...ctxPatch
+          }
+        };
+      }
+
       const nextLapses = (c.lapses || 0) + 1;
       const releasedAt = Number(c.leechReleasedAtLapses || 0);
       const shouldSuspend = Boolean(c.leechSuspended) || (Boolean(opts.autoSuspendLeech) && nextLapses >= LEECH_THRESHOLD && (releasedAt === 0 || nextLapses >= releasedAt + 2));
@@ -3281,9 +3507,37 @@ const EMBEDDED_BUNDLE = null;
           ...c, st: "relearning", step: 0, regradIv: regrad,
           ef: Math.max(1.50, +((c.ef || 2.3) - 0.20).toFixed(2)),
           lapses: nextLapses, streakFast: 0, lastGrade: "x",
+          lastFailType: "receptive",
           leechSuspended: shouldSuspend,
           due: todayStr(0), dueTs: Date.now() + 10 * MIN_MS,
-          fsrsS: sForget, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall: false,
+          fsrsS: sForget, recS: sForget, fsrsD: dNext, lastReviewTs: Date.now(),
+          masteredFreeRecall: false, guidedPassed: false, prodStepDown: "",
+          ...(introducedOn ? { introducedOn } : {}),
+          ...ctxPatch
+        }
+      };
+    }
+
+    // 受信保護ミス直後の同一セッション再挑戦は、明日の再定着スケジュールと安定性を上書き膨張させない
+    if (opts.sameSessionRepeat && c.lastFailType === "productive") {
+      return {
+        label: "1日後 (明日再定着)",
+        next: {
+          ...c,
+          st: sBefore >= 3 ? "review" : "learning",
+          iv: 1,
+          reps: c.reps || 0,
+          lastGrade: grade === "easy" ? "ok" : grade,
+          lastFailType: "productive",
+          due: todayStr(1),
+          dueTs: 0,
+          fsrsS: sBefore,
+          recS: (c.recS && c.recS > 0) ? c.recS : sBefore,
+          fsrsD: dBefore,
+          lastReviewTs: Date.now(),
+          masteredFreeRecall: false,
+          guidedPassed: false,
+          prodStepDown: c.prodStepDown || "",
           ...(introducedOn ? { introducedOn } : {}),
           ...ctxPatch
         }
@@ -3315,6 +3569,23 @@ const EMBEDDED_BUNDLE = null;
     if (mode === "free_recall" && hintsUsed === 0 && responseTimeSec <= targetTimeSec) {
       masteredFreeRecall = true;
     }
+    let masteredReceptive = Boolean(c.masteredReceptive);
+    if ((mode === "multiple_choice" || mode === "fill_in_blank") && hintsUsed === 0 && responseTimeSec <= targetTimeSec && sFinal >= 14) {
+      masteredReceptive = true;
+    }
+
+    const nextRecS = +Math.max(Number(c.recS || 0), sFinal).toFixed(3);
+    let guidedPassed = Boolean(c.guidedPassed);
+    let prodStepDown = String(c.prodStepDown || "");
+    if (opts.cardMode === "guided_ja2en" || mode === "guided_ja2en") {
+      guidedPassed = (grade === "ok" || grade === "easy");
+      prodStepDown = grade === "tri" ? "guided_ja2en" : "";
+    } else if (opts.cardMode === "free_recall" || mode === "free_recall") {
+      if (grade === "ok" || grade === "easy") guidedPassed = true;
+      prodStepDown = "";
+    } else if (grade === "ok" || grade === "easy") {
+      prodStepDown = "";
+    }
 
     const nextSt = (c.st === "new" || c.st === "relearning") && ivDays < 3 ? "learning" : "review";
     const nextEf = g === 2 ? Math.max(1.50, +((c.ef || 2.3) - 0.12).toFixed(2)) : Math.min(2.80, +((c.ef || 2.3) + (g === 4 ? 0.08 : 0.05)).toFixed(2));
@@ -3325,8 +3596,10 @@ const EMBEDDED_BUNDLE = null;
         ef: nextEf, reps: opts.sameSessionRepeat ? (c.reps || 0) : (c.reps || 0) + 1,
         streakFast: g === 2 ? 0 : (newStreak >= 3 ? 0 : newStreak),
         lastGrade: grade === "easy" ? "ok" : grade,
+        lastFailType: "",
         due: todayStr(ivDays), dueTs: 0,
-        fsrsS: sFinal, fsrsD: dNext, lastReviewTs: Date.now(), masteredFreeRecall,
+        fsrsS: sFinal, recS: nextRecS, fsrsD: dNext, lastReviewTs: Date.now(),
+        masteredFreeRecall, masteredReceptive, guidedPassed, prodStepDown,
         ...(introducedOn ? { introducedOn } : {}),
         ...ctxPatch
       }
@@ -3448,7 +3721,7 @@ const EMBEDDED_BUNDLE = null;
   const MODE_LABELS = {
     auto: "今日の復習（基本・英→日＋型）",
     pquiz: "📐 型 ⇔ 日本語",
-    new10: "新規 +10語（10語マイクロバッチ）",
+    new10: "新規 +10語（3フェーズ小分け定着）",
     new50: "新規 +50語（1日分バッチ）",
     patterns: "📐 単語の型がある単語だけ演習",
     weak: "弱点集中（教材 ❌ / 🔺）",
@@ -3776,35 +4049,287 @@ const EMBEDDED_BUNDLE = null;
     return buildVocabClozeMcq(w, sessionPool);
   }
 
+  function isProductiveJa2EnWord(w) {
+    if (!w) return false;
+    if (getPrimaryVerbPattern(w)) return true;
+    if (!Array.isArray(w.pt) || !w.pt.length) return false;
+    return w.pt.some(raw => {
+      const pair = parsePatternPair(raw);
+      if (pair && pair.en) return true;
+      const sk = extractVerbSkeletons({ ...w, pt: [raw] });
+      return sk.length > 0 && /\s/.test(sk[0]);
+    });
+  }
+
+  function getPrimaryProductivePattern(w) {
+    if (!w) return null;
+    const vp = getPrimaryVerbPattern(w);
+    if (vp) return vp;
+    const sk = extractVerbSkeletons(w);
+    if (sk.length && /\s/.test(sk[0])) return sk[0];
+    for (const raw of (w.pt || [])) {
+      const pair = parsePatternPair(raw);
+      if (pair && pair.en) return pair.en;
+    }
+    return null;
+  }
+
   function selectAdaptiveCardMode(w, c) {
-    if (!state.adaptiveApplied || !c || c.lastGrade === "x" || c.st === "relearning") {
+    if (!state.adaptiveApplied || !c) {
+      return { cardMode: "en2jp", adaptiveTier: 0, adaptiveLabel: "🌱 基本" };
+    }
+    const isRecFail = (c.st === "relearning") || (c.lastGrade === "x" && c.lastFailType !== "productive");
+    if (isRecFail) {
       return { cardMode: "en2jp", adaptiveTier: 0, adaptiveLabel: "🌱 基本" };
     }
     const reps = c.reps || 0;
     const s = (c.fsrsS && c.fsrsS > 0) ? c.fsrsS : Math.max(0, c.iv || 0);
 
-    // 👑 実戦維持 / 🔥 応用Lv.3: 白紙記述（日→英＋型）
-    if (reps >= 4 && s >= 14) {
-      if (c.masteredFreeRecall && s >= 21 && (reps % 2 === 0)) {
-        return { cardMode: "mcq", adaptiveTier: 2, adaptiveLabel: "👑 実戦4択" };
+    // Track A: 型あり重要語（動詞の型・語法パターンあり）のみ段階的 日→英（guided_ja2en → free_recall）へ進む
+    if (isProductiveJa2EnWord(w)) {
+      // 1. 受信保護ミス後の穏やかなステップダウンを優先反映
+      if (c.prodStepDown === "pat_cloze") {
+        if (getPrimaryVerbPattern(w)) {
+          return { cardMode: "pat_cloze", adaptiveTier: 1, adaptiveLabel: "📐 応用Lv.1 型穴埋め（再定着）" };
+        }
+        if (canBuildClozeForWord(w)) {
+          return { cardMode: "cloze", adaptiveTier: 1, adaptiveLabel: "🧩 応用Lv.1 穴埋め（再定着）" };
+        }
+        return { cardMode: "en2jp", adaptiveTier: 0, adaptiveLabel: "🌱 基本" };
       }
-      return { cardMode: "free_recall", adaptiveTier: 3, adaptiveLabel: "🔥 応用Lv.3 白紙記述" };
+      if (c.prodStepDown === "cloze") {
+        if (canBuildClozeForWord(w)) {
+          return { cardMode: "cloze", adaptiveTier: 1, adaptiveLabel: "🧩 応用Lv.1 穴埋め（再定着）" };
+        }
+        return { cardMode: "en2jp", adaptiveTier: 0, adaptiveLabel: "🌱 基本" };
+      }
+      if (c.prodStepDown === "guided_ja2en") {
+        return { cardMode: "guided_ja2en", adaptiveTier: 3, adaptiveLabel: "🧭 応用Lv.3 ガイド日→英（再定着）" };
+      }
+
+      // 2. Lv.4 白紙記述（または習得後の実戦4択維持）
+      if ((reps >= 5 && s >= 21) || (c.guidedPassed && reps >= 5 && s >= 14)) {
+        if (c.masteredFreeRecall && s >= 21 && (reps % 2 === 0)) {
+          return { cardMode: "mcq", adaptiveTier: 2, adaptiveLabel: "👑 実戦4択" };
+        }
+        return { cardMode: "free_recall", adaptiveTier: 4, adaptiveLabel: "🔥 応用Lv.4 白紙記述" };
+      }
+      // 3. Lv.3 ガイド付き日→英（頭文字・文字数・型の骨格・明確な日本語キュー）
+      if (reps >= 4 && s >= 14) {
+        return { cardMode: "guided_ja2en", adaptiveTier: 3, adaptiveLabel: "🧭 応用Lv.3 ガイド日→英" };
+      }
+      // 4. Lv.2 実戦4択
+      if (reps >= 3 && s >= 7) {
+        return { cardMode: "mcq", adaptiveTier: 2, adaptiveLabel: "📝 応用Lv.2 実戦4択" };
+      }
+      // 5. Lv.1 型穴埋め / 穴埋め / 実戦4択
+      if (reps >= 2 && s >= 2) {
+        if (getPrimaryVerbPattern(w)) {
+          return { cardMode: "pat_cloze", adaptiveTier: 1, adaptiveLabel: "📐 応用Lv.1 型穴埋め" };
+        }
+        if (canBuildClozeForWord(w)) {
+          return { cardMode: "cloze", adaptiveTier: 1, adaptiveLabel: "🧩 応用Lv.1 穴埋め" };
+        }
+        return { cardMode: "mcq", adaptiveTier: 1, adaptiveLabel: "📝 応用Lv.1 実戦4択" };
+      }
+      return { cardMode: "en2jp", adaptiveTier: 0, adaptiveLabel: "🌱 基本" };
     }
-    // 📝 応用Lv.2: 実戦4択
+
+    // Track B: 型なし受信語 — guided_ja2en / free_recall には強制移行しない
     if (reps >= 3 && s >= 7) {
-      return { cardMode: "mcq", adaptiveTier: 2, adaptiveLabel: "📝 応用Lv.2 実戦4択" };
+      return {
+        cardMode: "mcq",
+        adaptiveTier: 2,
+        adaptiveLabel: (s >= 21 && reps >= 5) ? "👑 実戦4択" : "📝 応用Lv.2 実戦4択"
+      };
     }
-    // 📐 / 🧩 / 🔥 応用Lv.1: 早期産出移行（型穴埋め → 穴埋め → 白紙記述、受動4択へ落とさない）
     if (reps >= 2 && s >= 2) {
-      if (getPrimaryVerbPattern(w)) {
-        return { cardMode: "pat_cloze", adaptiveTier: 1, adaptiveLabel: "📐 応用Lv.1 型穴埋め" };
-      }
       if (canBuildClozeForWord(w)) {
         return { cardMode: "cloze", adaptiveTier: 1, adaptiveLabel: "🧩 応用Lv.1 穴埋め" };
       }
-      return { cardMode: "free_recall", adaptiveTier: 1, adaptiveLabel: "🔥 応用Lv.1 白紙記述" };
+      return { cardMode: "mcq", adaptiveTier: 1, adaptiveLabel: "📝 応用Lv.1 実戦4択" };
     }
     return { cardMode: "en2jp", adaptiveTier: 0, adaptiveLabel: "🌱 基本" };
+  }
+
+  // --- Option 1A: new10 3-Phase Micro-Chunk Acquisition State Machine ---
+  function saveNewAcqDraft() {
+    if (!newAcq || newAcq.phase === "done" || newAcq.committed) {
+      clearNewAcqDraft();
+      return;
+    }
+    try { localStorage.setItem(NEW_ACQ_DRAFT_KEY, JSON.stringify(newAcq)); } catch (_) {}
+  }
+
+  function loadValidNewAcqDraft() {
+    try {
+      const raw = localStorage.getItem(NEW_ACQ_DRAFT_KEY);
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      if (!d || typeof d !== "object" || !Array.isArray(d.words) || !d.words.length) {
+        clearNewAcqDraft(); return null;
+      }
+      if (d.phase === "done" || d.committed) {
+        clearNewAcqDraft(); return null;
+      }
+      const validPhases = new Set(["triage", "chunk_input", "chunk_check", "summary"]);
+      if (!validPhases.has(d.phase)) { clearNewAcqDraft(); return null; }
+      for (const wid of d.words) {
+        if (!wordsMap.has(wid)) { clearNewAcqDraft(); return null; }
+        const c = state?.cards?.[wid];
+        if (c && c.st && c.st !== "new") { clearNewAcqDraft(); return null; }
+      }
+      d.triageIdx = clamp(Number(d.triageIdx) || 0, 0, d.words.length);
+      d.triagePeeked = Boolean(d.triagePeeked);
+      d.knownIds = Array.isArray(d.knownIds) ? d.knownIds.filter(id => d.words.includes(id)) : [];
+      d.unknownIds = Array.isArray(d.unknownIds) ? d.unknownIds.filter(id => d.words.includes(id)) : [];
+      d.chunks = Array.isArray(d.chunks) ? d.chunks.map(ch => Array.isArray(ch) ? ch.filter(id => d.words.includes(id)) : []).filter(ch => ch.length > 0) : [];
+      d.chunkIdx = Math.max(0, Number(d.chunkIdx) || 0);
+      d.inputIdx = Math.max(0, Number(d.inputIdx) || 0);
+      d.checkQueue = Array.isArray(d.checkQueue) ? d.checkQueue.filter(id => d.words.includes(id)) : [];
+      d.chunkCleared = Array.isArray(d.chunkCleared) ? d.chunkCleared.filter(id => d.words.includes(id)) : [];
+      d.summaryQueue = Array.isArray(d.summaryQueue) ? d.summaryQueue.filter(id => d.words.includes(id)) : [];
+      d.summaryCleared = Array.isArray(d.summaryCleared) ? d.summaryCleared.filter(id => d.words.includes(id)) : [];
+      d.cardRevealed = false;
+      d.perf = (d.perf && typeof d.perf === "object") ? d.perf : {};
+      for (const wid of d.words) {
+        if (!d.perf[wid] || typeof d.perf[wid] !== "object") {
+          d.perf[wid] = { chunkMisses: 0, summaryMisses: 0, summaryLastMs: 1800 };
+        }
+      }
+      d.committed = false;
+      return d;
+    } catch (_) {
+      clearNewAcqDraft();
+      return null;
+    }
+  }
+
+  function createFreshNewAcq(wordObjs) {
+    const ids = (wordObjs || []).map(w => w.id);
+    const perf = {};
+    for (const id of ids) perf[id] = { chunkMisses: 0, summaryMisses: 0, summaryLastMs: 1800 };
+    return {
+      words: ids,
+      phase: "triage",
+      triageIdx: 0,
+      triagePeeked: false,
+      knownIds: [],
+      unknownIds: [],
+      chunks: [],
+      chunkIdx: 0,
+      inputIdx: 0,
+      checkQueue: [],
+      chunkCleared: [],
+      summaryQueue: [],
+      summaryCleared: [],
+      cardRevealed: false,
+      perf,
+      committed: false
+    };
+  }
+
+  function partitionNewAcqChunks(unknownIds) {
+    const ids = Array.isArray(unknownIds) ? [...unknownIds] : [];
+    const n = ids.length;
+    if (n === 0) return [];
+    if (n <= 4) return [ids];
+    const sizesMap = {
+      5: [3, 2],
+      6: [3, 3],
+      7: [4, 3],
+      8: [4, 4],
+      9: [3, 3, 3],
+      10: [3, 3, 4]
+    };
+    let sizes = sizesMap[n];
+    if (!sizes) {
+      sizes = [];
+      let rem = n;
+      while (rem > 0) {
+        if (rem <= 4) { sizes.push(rem); break; }
+        const sz = (rem === 5 || rem === 6 || rem === 9) ? 3 : 4;
+        sizes.push(sz);
+        rem -= sz;
+      }
+    }
+    const out = [];
+    let off = 0;
+    for (const sz of sizes) {
+      out.push(ids.slice(off, off + sz));
+      off += sz;
+    }
+    return out;
+  }
+
+  function pushNewAcqUndoSnapshot() {
+    if (!newAcq) return;
+    const snap = JSON.parse(JSON.stringify(newAcq));
+    snap.cardRevealed = false;
+    newAcqUndoStack.push(snap);
+    if (newAcqUndoStack.length > 40) newAcqUndoStack.shift();
+  }
+
+  function undoNewAcq() {
+    if (!newAcqUndoStack.length) return false;
+    newAcq = newAcqUndoStack.pop();
+    newAcq.cardRevealed = false;
+    cardRevealed = false;
+    sessionStarted = true;
+    saveNewAcqDraft();
+    toast("直前の操作を取り消しました");
+    renderStudy();
+    return true;
+  }
+
+  function commitNewAcqGraduation() {
+    if (!newAcq || newAcq.committed) return;
+    newAcq.committed = true;
+
+    for (const wid of newAcq.knownIds) {
+      if (!wordsMap.has(wid)) continue;
+      const c = getCard(wid);
+      const wasNew = !c.st || c.st === "new";
+      state.cards[wid] = previewNext(c, "easy", 900, {
+        mode: "recognition",
+        cardMode: "en2jp",
+        hintsUsed: 0,
+        targetTimeSec: getStudyTargetTimeSec("en2jp"),
+        applyFuzz: true,
+        cardId: wid
+      }).next;
+      recordDailyAnswer(wid, "easy", wasNew);
+      recordAttemptTelemetry({
+        wid, fmt: "en2ja", src: "study", ms: 900, timed: false, hints: 0, ok: true, grade: "easy", wasNew
+      });
+    }
+
+    for (const wid of newAcq.unknownIds) {
+      if (!wordsMap.has(wid)) continue;
+      const c = getCard(wid);
+      const wasNew = !c.st || c.st === "new";
+      const pf = newAcq.perf[wid] || { chunkMisses: 0, summaryMisses: 0, summaryLastMs: 1800 };
+      const gradGrade = (pf.chunkMisses === 0 && pf.summaryMisses === 0) ? "ok" : "tri";
+      const ms = clampLatencyMs(Number(pf.summaryLastMs) || 1800);
+      state.cards[wid] = previewNext(c, gradGrade, ms, {
+        mode: "recognition",
+        cardMode: "en2jp",
+        hintsUsed: 0,
+        targetTimeSec: getStudyTargetTimeSec("en2jp"),
+        applyFuzz: false,
+        cardId: wid
+      }).next;
+      recordDailyAnswer(wid, gradGrade, wasNew);
+      recordAttemptTelemetry({
+        wid, fmt: "en2ja", src: "study", ms, timed: timerEnabled, hints: 0, ok: true, grade: gradGrade, wasNew
+      });
+    }
+
+    newAcq.phase = "done";
+    newAcq.cardRevealed = false;
+    newAcqUndoStack = [];
+    clearNewAcqDraft();
+    saveState();
   }
 
   function studySigOf(w) {
@@ -3836,12 +4361,13 @@ const EMBEDDED_BUNDLE = null;
     return result;
   }
 
-  function buildQueue(mode, customList = null, label = "") {
+  function buildQueue(mode, customList = null, label = "", opts = {}) {
     currentMode = mode; customBatchLabel = label; sessionIndex = 0; sessionStarted = false;
     const pqCtrl = document.getElementById("studyPquizControls");
     if (pqCtrl) pqCtrl.style.display = mode === "pquiz" ? "" : "none";
     document.querySelectorAll("#modeBar .mode-pill").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
     if (mode === "pquiz") {
+      newAcq = null; newAcqUndoStack = [];
       stopLatency();
       renderStats();
       buildPqDeck(pqFilter);
@@ -3849,9 +4375,25 @@ const EMBEDDED_BUNDLE = null;
     }
     if (typeof pqStarted !== "undefined" && pqStarted) { pqStarted = false; stopPqTimer(); }
     if (customList) {
+      newAcq = null; newAcqUndoStack = [];
       sessionQueue = customList.map(w => ({ id: w.id, cardMode: "en2jp" }));
       renderStudy(); return;
     }
+    if (mode === "new10") {
+      newAcqUndoStack = [];
+      const draft = (!opts || !opts.forceFresh) ? loadValidNewAcqDraft() : null;
+      if (draft) {
+        newAcq = draft;
+        sessionQueue = draft.words.map(id => ({ id, cardMode: "en2jp" }));
+      } else {
+        const cands = allWords.filter(w => (!state.cards[w.id] || state.cards[w.id].st === "new") && w.s !== 5).slice(0, 10);
+        newAcq = cands.length ? createFreshNewAcq(cands) : null;
+        sessionQueue = cands.map(w => ({ id: w.id, cardMode: "en2jp" }));
+        if (!cands.length) clearNewAcqDraft();
+      }
+      renderStudy(); return;
+    }
+    newAcq = null; newAcqUndoStack = [];
     if (mode === "auto") {
       const isBacklog = getTotalDueCount() > 80;
       const dueList = getDueItems(80);
@@ -3867,9 +4409,8 @@ const EMBEDDED_BUNDLE = null;
         };
       });
       sessionQueue = interleaveStudyQueue(entries, it => wordsMap.get(it.id), isBacklog ? 4 : 12);
-    } else if (mode === "new10" || mode === "new50") {
-      const lim = mode === "new10" ? 10 : 50;
-      sessionQueue = allWords.filter(w => (!state.cards[w.id] || state.cards[w.id].st === "new") && w.s !== 5).slice(0, lim).map(w => ({ id: w.id, cardMode: "en2jp" }));
+    } else if (mode === "new50") {
+      sessionQueue = allWords.filter(w => (!state.cards[w.id] || state.cards[w.id].st === "new") && w.s !== 5).slice(0, 50).map(w => ({ id: w.id, cardMode: "en2jp" }));
     } else if (mode === "patterns") {
       const pats = allWords.filter(w => w.pt && w.pt.length && w.s <= 2);
       const sorted = pats.sort((a, b) => ((b.mk==="x"||b.mk==="tri")?1:0) - ((a.mk==="x"||a.mk==="tri")?1:0));
@@ -3918,14 +4459,14 @@ const EMBEDDED_BUNDLE = null;
     const s = String(normStr || "").trim();
     if (!s || !/\([^)]+\)/.test(s)) return [s];
     const withContent = s.replace(/\(([^)]+)\)/g, "$1").replace(/\s+/g, " ").trim();
-    const withoutContent = s.replace(/\([^)]+\)/g, "").replace(/\s+/g, " ").trim();
+    const withoutContent = s.replace(/\(([^)]+)\)/g, "").replace(/\s+/g, " ").trim();
     return Array.from(new Set([withContent, withoutContent].filter(Boolean)));
   }
   function canonRecallSlots(canonStr) {
     const tokens = String(canonStr || "").split(/\s+/).filter(Boolean);
     const slotMap = new Map();
     let nextIdx = 1;
-    const isSlotTok = (t) => /^(?:a|o|b|c|sb|sth|someone|something|one|oneself|人|物|モノ|事|コト)$/.test(t);
+    const isSlotTok = (t) => /^(?:a|o|b|c|sb|sth|someone|something|one|oneself|人|物|モノ|事|コト|理由)$/.test(t);
     return tokens.map(t => {
       if (isSlotTok(t)) {
         if (!slotMap.has(t)) slotMap.set(t, `__s${nextIdx++}__`);
@@ -3959,7 +4500,7 @@ const EMBEDDED_BUNDLE = null;
     const slotInput = canonRecallSlots(canonInput);
     const normWord = normalizeRecallText(w.w);
     const skels = extractVerbSkeletons(w);
-    const primaryPat = getPrimaryVerbPattern(w);
+    const primaryPat = getPrimaryProductivePattern(w);
     const displaySkels = [];
     const seenDisp = new Set();
     for (const s of [primaryPat, ...skels]) {
@@ -4000,7 +4541,7 @@ const EMBEDDED_BUNDLE = null;
         ? String(abstractTarget.en).trim()
         : (cardMode === "pat_cloze"
           ? (displaySkels[0] || w.w)
-          : (skels.length ? skels.join(" / ") : w.w)));
+          : (displaySkels.length ? displaySkels.join(" / ") : w.w)));
 
     if (!normInput) {
       return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
@@ -4069,9 +4610,10 @@ const EMBEDDED_BUNDLE = null;
       return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
     }
 
+    // guided_ja2en / free_recall / ja2en branch
     const skelCanons = [];
     const skelSlots = [];
-    for (const s of [...skels, ...rawLhsList]) {
+    for (const s of [...displaySkels, ...rawLhsList]) {
       for (const exp of expandOptionalParens(normalizeRecallText(s))) {
         const cs = canonRecallPat(exp);
         if (cs && !skelCanons.includes(cs)) skelCanons.push(cs);
@@ -4083,13 +4625,23 @@ const EMBEDDED_BUNDLE = null;
       return { status: "exact", label: "✅ 完全一致！", input: rawInput.trim(), expected: expectedDisplay };
     }
     if (normWord && normInput === normWord) {
-      if (skels.length === 0) {
+      if (displaySkels.length === 0) {
         return { status: "exact", label: "✅ 完全一致！", input: rawInput.trim(), expected: expectedDisplay };
       }
       return { status: "word_only", label: "🟡 単語スペル一致！型も確認", input: rawInput.trim(), expected: expectedDisplay };
     }
-    if (normWord && normWord.length >= 4 && levenshteinDist(normInput, normWord) === 1) {
+    const vtTraps = (normWord && VT_TRAP_MAP[normWord]) ? VT_TRAP_MAP[normWord].map(t => normalizeRecallText(t)) : [];
+    if (vtTraps.some(tr => normInput === tr || normInput.startsWith(tr + " "))) {
+      return { status: "mismatch", label: "❌ 前置詞の罠（他動詞に前置詞不要）", input: rawInput.trim(), expected: expectedDisplay };
+    }
+    if (
+      (normWord && normWord.length >= 4 && levenshteinDist(normInput, normWord) === 1) ||
+      (canonInput.length >= 4 && skelCanons.some(cs => cs.length >= 4 && levenshteinDist(canonInput, cs) === 1))
+    ) {
       return { status: "close", label: "🟠 惜しい（1文字ズレ）", input: rawInput.trim(), expected: expectedDisplay };
+    }
+    if (normWord && normInput.startsWith(normWord + " ")) {
+      return { status: "partial", label: "🟡 単語一致・型/前置詞を確認", input: rawInput.trim(), expected: expectedDisplay };
     }
     return { status: "mismatch", label: "❌ 不一致", input: rawInput.trim(), expected: expectedDisplay };
   }
@@ -4221,9 +4773,10 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("statWeak").textContent = `${weakCleared} / ${weakTotal}`;
     document.getElementById("statHookInfo").textContent = `型 ${patCnt}語 / 意味グループ ${synCnt}種`;
     document.getElementById("brandSub").textContent = `全${allWords.length}語｜意味グループ ${synCnt}種・型 ${patCnt}語`;
-    document.getElementById("undoBtn").disabled = undoStack.length === 0;
+    const canUndo = currentMode === "new10" ? (newAcqUndoStack.length > 0) : (undoStack.length > 0);
+    document.getElementById("undoBtn").disabled = !canUndo;
     const fUndo = document.getElementById("focusUndoBtn");
-    if (fUndo) fUndo.disabled = undoStack.length === 0;
+    if (fUndo) fUndo.disabled = !canUndo;
 
     // FSRS 設定バー同期
     const fs = getFsrsSettings();
@@ -4255,12 +4808,603 @@ const EMBEDDED_BUNDLE = null;
     renderMonitorAlertStrip();
   }
 
+  function buildGuidedScaffold(w, ctxVariant) {
+    const primaryPat = getPrimaryProductivePattern(w);
+    const initialWord = `${maskWordInitials(w.w, false)}（${(w.w || "").length}文字）`;
+    const patMask = primaryPat ? maskAbstractPatternInitials(primaryPat) : "";
+
+    let jaCtx = "";
+    if (ctxVariant && ctxVariant.ja) {
+      jaCtx = String(ctxVariant.ja).trim();
+    } else if (w.ph && w.ph.includes("（")) {
+      const idxP = w.ph.indexOf("（");
+      jaCtx = w.ph.slice(idxP + 1).replace(/[）)]\s*$/, "").trim();
+    }
+    if (jaCtx && w.w) {
+      jaCtx = maskSpoilerInHint(jaCtx, w, "ja2en");
+    }
+    if (jaCtx && w.m && jaCtx === String(w.m).trim()) jaCtx = "";
+
+    let maskedPhrase = "";
+    const rawEnPh = (ctxVariant && ctxVariant.source !== "pattern" && ctxVariant.en)
+      ? String(ctxVariant.en).trim()
+      : ((w.ph || "").split("（")[0].trim());
+    if (rawEnPh && w.w) {
+      const escRx = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const hwLow = String(w.w || "").trim().toLowerCase();
+      const hwStem = hwLow.length > 4 ? hwLow.slice(0, hwLow.length - 1) : hwLow;
+      const headRx = hwStem ? new RegExp(`\\b${escRx(hwStem)}[a-zA-Z]*\\b`, "i") : null;
+      if (headRx && headRx.test(rawEnPh)) {
+        let mp = rawEnPh.replace(
+          new RegExp(`\\b${escRx(hwStem)}[a-zA-Z]*\\b`, "gi"),
+          `${w.w[0]}${"_".repeat(Math.max(3, w.w.length - 1))}`
+        );
+        if (primaryPat) {
+          for (const rawTok of String(primaryPat).split(/[\s/]+/)) {
+            const tok = rawTok.replace(/^[(\[]|[)\]]$/g, "").trim();
+            if (!tok || /^(?:[ABCOSTV]|SV|人|物|モノ|事|コト|理由|\/|\+|be|get|become)$/i.test(tok)) continue;
+            const low = tok.toLowerCase();
+            if (hwLow && (low === hwLow || (hwStem && low.startsWith(hwStem)))) continue;
+            if (/^[~-]ing$/i.test(tok) || /^Ving$/i.test(tok)) continue;
+            if (tok.length >= 2 && /[A-Za-z]/.test(tok)) {
+              mp = mp.replace(new RegExp(`\\b${escRx(tok)}\\b`, "gi"), "[ ___ ]");
+            }
+          }
+        }
+        if (!new RegExp(`\\b${escRx(hwLow)}\\b`, "i").test(mp)) {
+          maskedPhrase = mp;
+        }
+      }
+    }
+    return { primaryPat, initialWord, patMask, jaCtx, maskedPhrase };
+  }
+
+  function renderNew10StepperHtml(phase) {
+    const s1 = phase === "triage" ? "active" : "done";
+    const s2 = (phase === "chunk_input" || phase === "chunk_check") ? "active" : (phase === "summary" || phase === "done" ? "done" : "");
+    const s3 = phase === "summary" ? "active" : (phase === "done" ? "done" : "");
+    const chunkInfo = (newAcq && newAcq.chunks && newAcq.chunks.length)
+      ? ` (${Math.min(newAcq.chunkIdx + 1, newAcq.chunks.length)}/${newAcq.chunks.length})`
+      : "";
+    return `<div class="new10-stepper" data-testid="new10-phase-stepper" data-phase="${esc(phase)}">
+      <div class="new10-step ${s1}">
+        <span class="new10-step-num">Phase 1</span>
+        <span class="new10-step-title">🔍 サッと仕分け</span>
+      </div>
+      <div class="new10-step ${s2}">
+        <span class="new10-step-num">Phase 2</span>
+        <span class="new10-step-title">🧩 小分け定着${esc(chunkInfo)}</span>
+      </div>
+      <div class="new10-step ${s3}">
+        <span class="new10-step-num">Phase 3</span>
+        <span class="new10-step-title">🏁 まとめテスト</span>
+      </div>
+    </div>`;
+  }
+
+  function renderNew10Acquisition(area, metaEl, suspendedLeeches) {
+    if (!newAcq || !newAcq.words.length) {
+      metaEl.textContent = "";
+      const dueLeft = getDueItems().length;
+      area.innerHTML = `<div class="flashcard empty-state stack" style="align-items:center;">
+        <div style="font-size:34px;">🎉</div>
+        <h2 style="margin:0; font-size:20px;">未学習の新規単語はありません！</h2>
+        <p class="muted" style="margin:0; max-width:460px;">Stage 1〜4 のすべての単語がすでに復習サイクルに入っています。今日の復習や意味グループ整理へ進みましょう。</p>
+        <div class="row" style="justify-content:center; margin-top:6px;">
+          ${dueLeft > 0 ? `<button class="primary" id="eResume">今日の復習へ (${dueLeft})</button>` : ""}
+          <button id="eSyn">🔗 意味グループ＆型を見る</button>
+          <button id="e1h">⏱ 1時間タイマー</button>
+        </div>
+      </div>`;
+      document.getElementById("eResume")?.addEventListener("click", () => buildQueue("auto"));
+      document.getElementById("eSyn")?.addEventListener("click", () => switchTab("synonyms"));
+      document.getElementById("e1h")?.addEventListener("click", startOneHourTimer);
+      return;
+    }
+
+    // Completion screen after single atomic graduation
+    if (newAcq.phase === "done") {
+      metaEl.textContent = "新規10語 初期定着完了！";
+      const dueLeft = getDueItems().length;
+      const moreNewCount = allWords.filter(w => (!state.cards[w.id] || state.cards[w.id].st === "new") && w.s !== 5).length;
+      area.innerHTML = `<div class="flashcard empty-state stack" style="align-items:center;" data-testid="new10-complete-summary">
+        <div style="font-size:36px;">🎉</div>
+        <h2 style="margin:0; font-size:20px;">新規 ${newAcq.words.length}語 の初期定着が完了しました！</h2>
+        <div class="new10-summary-kpis">
+          <div class="new10-kpi-card">
+            <div class="muted" style="font-size:11.5px; font-weight:700;">✅ 既知スキップ</div>
+            <div class="new10-kpi-val" style="color:var(--ok-fg);" data-testid="new10-summary-skipped-count">${newAcq.knownIds.length}語</div>
+          </div>
+          <div class="new10-kpi-card">
+            <div class="muted" style="font-size:11.5px; font-weight:700;">🧩 小分け定着 → 合格</div>
+            <div class="new10-kpi-val" style="color:var(--accent);" data-testid="new10-summary-learned-count">${newAcq.unknownIds.length}語</div>
+          </div>
+        </div>
+        <p class="muted" style="margin:0; max-width:460px; font-size:13px;">
+          SRSカードへ重複なく1回だけ綺麗に登録しました。1時間タイマーや翌日の自動復習で長期記憶へ固定しましょう！
+        </p>
+        <div class="row" style="justify-content:center; margin-top:6px;">
+          ${moreNewCount > 0 ? `<button class="primary" id="eNew10Next" data-testid="new10-next-batch-btn">＋ 次の新規 10語を始める（残${moreNewCount}語）</button>` : `<button class="primary" id="eNew10Next" data-testid="new10-next-batch-btn">＋ 次の新規 10語を確認</button>`}
+          ${dueLeft > 0 ? `<button id="eResume">今日の復習へ (${dueLeft})</button>` : ""}
+          ${suspendedLeeches.length ? `<button id="studyLeechWorkshopBtn" data-testid="leech-workshop-btn" class="ghost" style="color:var(--x-fg); font-weight:700;">🩸 Leech救済 (${suspendedLeeches.length}語)</button>` : ""}
+          <button id="e1h">⏱ 1時間タイマー</button>
+          <button id="eSyn">🔗 意味グループ＆型</button>
+        </div>
+      </div>`;
+      document.getElementById("eNew10Next")?.addEventListener("click", () => buildQueue("new10", null, "", { forceFresh: true }));
+      document.getElementById("eResume")?.addEventListener("click", () => buildQueue("auto"));
+      document.getElementById("studyLeechWorkshopBtn")?.addEventListener("click", () => openLeechWorkshop(suspendedLeeches));
+      document.getElementById("e1h")?.addEventListener("click", startOneHourTimer);
+      document.getElementById("eSyn")?.addEventListener("click", () => switchTab("synonyms"));
+      return;
+    }
+
+    // Standby screen before starting / when paused mid-session
+    if (!sessionStarted) {
+      const isResuming = newAcq.phase !== "triage" || newAcq.triageIdx > 0;
+      const phaseLabels = {
+        triage: `Phase 1 サッと仕分け (${newAcq.triageIdx + 1}/${newAcq.words.length})`,
+        chunk_input: `Phase 2A インプット（チャンク ${newAcq.chunkIdx + 1}/${Math.max(1, newAcq.chunks.length)}）`,
+        chunk_check: `Phase 2B ミニ確認（チャンク ${newAcq.chunkIdx + 1}/${Math.max(1, newAcq.chunks.length)}）`,
+        summary: `Phase 3 まとめ確認テスト（合格 ${newAcq.summaryCleared.length}/${newAcq.unknownIds.length}語）`
+      };
+      metaEl.textContent = isResuming ? `一時停止中（${phaseLabels[newAcq.phase] || ""}）` : `待機中（新規 ${newAcq.words.length}語）`;
+      area.innerHTML = `<div class="flashcard empty-state stack" style="align-items:center; padding:28px 18px;">
+        <span class="badge accent" style="font-size:12px; padding:4px 12px;">${isResuming ? "途中保存あり・一時停止中" : "3フェーズ初期定着ループ"}</span>
+        <h2 style="margin:2px 0 0; font-size:20px;">新規 +${newAcq.words.length}語（3〜4語ずつの小分け定着）</h2>
+        <div style="font-size:28px; font-weight:800; color:var(--accent); font-variant-numeric:tabular-nums;">全 ${newAcq.words.length} 語</div>
+        ${isResuming ? `<div class="new10-resume-box" data-testid="new10-resume-status">
+          📌 途中から再開できます：${esc(phaseLabels[newAcq.phase] || newAcq.phase)}（覚える ${newAcq.unknownIds.length}語 ／ 既知スキップ ${newAcq.knownIds.length}語）
+        </div>` : ""}
+        <div class="new10-phase-preview" data-testid="new10-phase-preview">
+          <div><strong>① サッと仕分け</strong>：知っている語は即スキップ、これから覚える語だけ抽出</div>
+          <div><strong>② 3〜4語小分け定着</strong>：音声・意味・3軸記憶フックでインプット → 直後にミニ確認</div>
+          <div><strong>③ まとめ確認テスト</strong>：覚えた語を総復習 → 完了時にSRSへ1回だけ綺麗に登録</div>
+        </div>
+        <div class="standby-opts">
+          <label class="standby-opt-row">
+            <input type="checkbox" id="timerToggleChk" ${timerEnabled ? "checked" : ""} /> <span>まとめテストの応答スピードを計測する</span>
+          </label>
+          <label class="standby-opt-row">
+            <input type="checkbox" id="vocalPromptChk" data-testid="vocal-prompt-chk" ${state.vocalPrompt ? "checked" : ""} /> <span>🗣 音読・シャドーイングガイドを表示</span>
+          </label>
+        </div>
+        <div class="standby-actions">
+          <button id="startSessionBtn" class="primary">▶ ${isResuming ? "続きから再開" : "スタート"}</button>
+          ${isResuming ? `<button id="resetNewAcqBtn" data-testid="new10-reset-btn" class="ghost" style="color:var(--x-fg); font-weight:700;">↺ 最初からやり直す</button>` : ""}
+          <button id="goSynBeforeStart" class="ghost">🔗 既習後の類義語弁別・型まとめを見る</button>
+        </div>
+      </div>`;
+      document.getElementById("timerToggleChk")?.addEventListener("change", e => { timerEnabled = e.target.checked; });
+      document.getElementById("vocalPromptChk")?.addEventListener("change", e => { state.vocalPrompt = e.target.checked; saveState(); });
+      document.getElementById("startSessionBtn")?.addEventListener("click", () => { sessionStarted = true; renderStudy(); });
+      document.getElementById("resetNewAcqBtn")?.addEventListener("click", () => {
+        clearNewAcqDraft();
+        buildQueue("new10", null, "", { forceFresh: true });
+      });
+      document.getElementById("goSynBeforeStart")?.addEventListener("click", () => switchTab("synonyms"));
+      return;
+    }
+
+    const bindPauseBtn = () => {
+      document.getElementById("pauseStudyBtn")?.addEventListener("click", () => {
+        sessionStarted = false;
+        saveNewAcqDraft();
+        renderStudy();
+      });
+    };
+
+    // --- PHASE 1: Quick Triage ---
+    if (newAcq.phase === "triage") {
+      if (newAcq.triageIdx >= newAcq.words.length) {
+        if (newAcq.unknownIds.length === 0) {
+          commitNewAcqGraduation();
+          sessionStarted = false;
+        } else {
+          newAcq.chunks = partitionNewAcqChunks(newAcq.unknownIds);
+          newAcq.chunkIdx = 0;
+          newAcq.inputIdx = 0;
+          newAcq.phase = "chunk_input";
+          saveNewAcqDraft();
+        }
+        renderStudy();
+        return;
+      }
+      const wid = newAcq.words[newAcq.triageIdx];
+      const w = wordsMap.get(wid);
+      if (!w) { newAcq.triageIdx++; saveNewAcqDraft(); renderStudy(); return; }
+      const primaryPat = getPrimaryVerbPattern(w);
+      const remTriage = newAcq.words.length - newAcq.triageIdx;
+      area.innerHTML = `<div class="flashcard" data-testid="new10-triage-card">
+        ${renderNew10StepperHtml("triage")}
+        <div class="row space-between" style="margin-bottom:8px;">
+          <div class="row" style="gap:6px;">
+            <span class="badge accent" data-testid="new10-phase-badge">Phase 1：サッと仕分け ${newAcq.triageIdx + 1}/${newAcq.words.length}</span>
+            <span class="badge">Stage ${w.s} #${w.n}</span>
+            <span class="badge">${esc(w.pos)}</span>
+          </div>
+          <button id="pauseStudyBtn" class="ghost" style="font-size:12px; padding:4px 8px; min-height:30px;">⏸ 待機へ</button>
+        </div>
+        <div class="new10-triage-tally" data-testid="new10-triage-tally">
+          <span style="color:var(--accent);">📚 これから覚える: ${newAcq.unknownIds.length}語</span>
+          <span class="muted">｜</span>
+          <span style="color:var(--ok-fg);">✅ 既知スキップ: ${newAcq.knownIds.length}語</span>
+          <span class="muted">｜</span>
+          <span>残り ${remTriage}語</span>
+        </div>
+        <div class="word-stage">
+          <div class="headword${primaryPat ? " pattern-headword" : ""}">${esc(primaryPat || w.w)}</div>
+          <div class="row" style="justify-content:center; gap:8px;">
+            ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
+            <button type="button" id="new10AudioBtn" data-testid="new10-audio-btn" class="ghost" style="font-size:13px;">🔊 発音</button>
+          </div>
+          <div style="margin-top:12px;">
+            ${newAcq.triagePeeked
+              ? `<div class="hint-box" data-testid="new10-triage-peek-meaning" style="text-align:center;"><strong>${esc(w.m)}</strong></div>`
+              : `<button type="button" id="new10PeekBtn" data-testid="new10-triage-peek-btn" class="ghost" style="font-size:12.5px; border:1px solid var(--border);">👀 意味をチラ見 (Space)</button>`}
+          </div>
+        </div>
+        <div id="new10Actions" class="new10-action-row">
+          <button type="button" id="new10KeepBtn" data-testid="new10-triage-keep" class="primary new10-action-btn">
+            <span>📚 これから覚える</span>
+            <span class="new10-action-sub">小分けループへ追加 (1 / ←)</span>
+          </button>
+          <button type="button" id="new10SkipBtn" data-testid="new10-triage-skip" class="new10-action-btn skip-btn">
+            <span>✅ すでに知っている・スキップ</span>
+            <span class="new10-action-sub">即答OK・長期へ (2 / →)</span>
+          </button>
+        </div>
+      </div>`;
+      metaEl.textContent = `Phase 1 仕分け ${newAcq.triageIdx + 1} / ${newAcq.words.length}`;
+      bindPauseBtn();
+      document.getElementById("new10AudioBtn")?.addEventListener("click", () => speak(w.w));
+      document.getElementById("new10PeekBtn")?.addEventListener("click", () => {
+        newAcq.triagePeeked = true;
+        saveNewAcqDraft();
+        renderStudy();
+      });
+      const advanceTriage = (known) => {
+        pushNewAcqUndoSnapshot();
+        if (known) newAcq.knownIds.push(wid);
+        else newAcq.unknownIds.push(wid);
+        newAcq.triageIdx++;
+        newAcq.triagePeeked = false;
+        if (newAcq.triageIdx >= newAcq.words.length) {
+          if (newAcq.unknownIds.length === 0) {
+            commitNewAcqGraduation();
+            sessionStarted = false;
+          } else {
+            newAcq.chunks = partitionNewAcqChunks(newAcq.unknownIds);
+            newAcq.chunkIdx = 0;
+            newAcq.inputIdx = 0;
+            newAcq.phase = "chunk_input";
+            saveNewAcqDraft();
+          }
+        } else {
+          saveNewAcqDraft();
+        }
+        renderStudy();
+      };
+      document.getElementById("new10KeepBtn")?.addEventListener("click", () => advanceTriage(false));
+      document.getElementById("new10SkipBtn")?.addEventListener("click", () => advanceTriage(true));
+      if (!newAcq.triagePeeked && document.getElementById("autoAudioChk")?.checked) speak(w.w);
+      return;
+    }
+
+    // --- PHASE 2A: Micro-Chunk Input ---
+    if (newAcq.phase === "chunk_input") {
+      const curChunk = newAcq.chunks[newAcq.chunkIdx] || [];
+      if (!curChunk.length) {
+        newAcq.phase = "summary";
+        newAcq.summaryQueue = shuffleArr([...newAcq.unknownIds]);
+        newAcq.summaryCleared = [];
+        saveNewAcqDraft();
+        renderStudy();
+        return;
+      }
+      const idx = clamp(newAcq.inputIdx, 0, curChunk.length - 1);
+      newAcq.inputIdx = idx;
+      const wid = curChunk[idx];
+      const w = wordsMap.get(wid);
+      if (!w) { newAcq.inputIdx++; saveNewAcqDraft(); renderStudy(); return; }
+      const c = getCard(w.id);
+      const primaryPat = getPrimaryVerbPattern(w);
+      const ctxVariant = getContextVariantForWord(w, c, 0);
+      const phraseEn = ctxVariant
+        ? (ctxVariant.source === "pattern" ? ctxVariant.en.split(/[＝=（]/)[0].trim() : ctxVariant.en)
+        : ((w.ph || "").split("（")[0].trim());
+      const hookHtml = renderMergedHookPanelHtml(w.id, state.showConfusable);
+      const fallbackHookHtml = `<div class="new10-hook-fallback" data-testid="new10-hook-fallback">💡 音読しながら「<strong>${esc(w.w)}</strong> ＝ <strong>${esc(w.m)}</strong>」のイメージを頭の中で1秒描こう${w.rel ? `（関連: ${esc(w.rel)}）` : ""}</div>`;
+      const isLastInChunk = idx >= curChunk.length - 1;
+      const dotsHtml = curChunk.map((_, i) => `<span class="new10-dot ${i < idx ? "done" : i === idx ? "current" : ""}"></span>`).join("");
+
+      area.innerHTML = `<div class="flashcard stack" style="gap:12px;" data-testid="new10-input-card">
+        ${renderNew10StepperHtml("chunk_input")}
+        <div class="row space-between">
+          <div class="row" style="gap:6px;">
+            <span class="badge accent" data-testid="new10-phase-badge">Phase 2A：インプット ｜ チャンク ${newAcq.chunkIdx + 1}/${newAcq.chunks.length}（${idx + 1}/${curChunk.length}語目）</span>
+            <span class="badge">Stage ${w.s} #${w.n}</span>
+            <span class="badge">${esc(w.pos)}</span>
+          </div>
+          <button id="pauseStudyBtn" class="ghost" style="font-size:12px; padding:4px 8px; min-height:30px;">⏸ 待機へ</button>
+        </div>
+        <div class="new10-chunk-dots" data-testid="new10-chunk-dots">${dotsHtml}</div>
+
+        <div style="text-align:center; padding:6px 4px;">
+          <div class="muted" style="font-size:12px; font-weight:700; margin-bottom:4px;">まずはテストなし！音・意味・記憶フックをサッと頭に入れよう</div>
+          <div class="headword${primaryPat ? " pattern-headword" : ""}">${esc(primaryPat || w.w)}</div>
+          <div class="row" style="justify-content:center; gap:8px; margin-bottom:8px;">
+            ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
+            <button type="button" id="new10AudioBtn" data-testid="new10-audio-btn" class="ghost" style="font-size:13px;">🔊 発音</button>
+            ${phraseEn ? `<button type="button" id="new10ShadowBtn" data-testid="new10-shadow-btn" class="ghost" style="font-size:12.5px; color:var(--accent); font-weight:700;">🔊 単語＋フレーズ連続再生</button>` : ""}
+          </div>
+          <div class="meaning-main">${esc(w.m)}</div>
+        </div>
+
+        ${renderPatternHtml(w.pt)}
+        ${ctxVariant || w.ph ? renderContextBoxHtml(ctxVariant, w, "new10PhraseAudioBtn") : ""}
+        ${w.rel ? `<div class="related-line"><strong>関連・注記：</strong>${esc(w.rel)}</div>` : ""}
+        ${hookHtml || fallbackHookHtml}
+
+        <div id="new10Actions" class="row" style="justify-content:center; margin-top:4px;">
+          <button type="button" id="new10InputNextBtn" data-testid="new10-input-next" class="primary" style="min-width:240px; padding:13px 22px; font-size:15px;">
+            ${isLastInChunk ? `この${curChunk.length}語をミニ確認する →` : `次の単語へ（${idx + 2}/${curChunk.length}語目） →`}
+          </button>
+        </div>
+      </div>`;
+      metaEl.textContent = `Phase 2A インプット チャンク ${newAcq.chunkIdx + 1}/${newAcq.chunks.length} (${idx + 1}/${curChunk.length})`;
+      bindPauseBtn();
+      document.getElementById("new10AudioBtn")?.addEventListener("click", () => speak(w.w));
+      document.getElementById("new10PhraseAudioBtn")?.addEventListener("click", () => { if (phraseEn) speak(phraseEn); });
+      document.getElementById("new10ShadowBtn")?.addEventListener("click", () => speakSequence([primaryPat || w.w, phraseEn]));
+      document.getElementById("new10InputNextBtn")?.addEventListener("click", () => {
+        pushNewAcqUndoSnapshot();
+        if (newAcq.inputIdx + 1 < curChunk.length) {
+          newAcq.inputIdx++;
+        } else {
+          newAcq.phase = "chunk_check";
+          newAcq.checkQueue = shuffleArr([...curChunk]);
+          newAcq.chunkCleared = [];
+          newAcq.cardRevealed = false;
+        }
+        saveNewAcqDraft();
+        renderStudy();
+      });
+      if (document.getElementById("autoAudioChk")?.checked) speak(w.w);
+      return;
+    }
+
+    // --- PHASE 2B: Chunk Mini-Check ---
+    if (newAcq.phase === "chunk_check") {
+      const curChunk = newAcq.chunks[newAcq.chunkIdx] || [];
+      if (!newAcq.checkQueue.length) {
+        if (newAcq.chunkIdx + 1 < newAcq.chunks.length) {
+          newAcq.chunkIdx++;
+          newAcq.inputIdx = 0;
+          newAcq.phase = "chunk_input";
+        } else {
+          newAcq.phase = "summary";
+          newAcq.summaryQueue = shuffleArr([...newAcq.unknownIds]);
+          newAcq.summaryCleared = [];
+        }
+        newAcq.cardRevealed = false;
+        saveNewAcqDraft();
+        renderStudy();
+        return;
+      }
+      const wid = newAcq.checkQueue[0];
+      const w = wordsMap.get(wid);
+      if (!w) { newAcq.checkQueue.shift(); saveNewAcqDraft(); renderStudy(); return; }
+      const c = getCard(w.id);
+      const pf = newAcq.perf[wid] || (newAcq.perf[wid] = { chunkMisses: 0, summaryMisses: 0, summaryLastMs: 1800 });
+      const primaryPat = getPrimaryVerbPattern(w);
+      const ctxVariant = getContextVariantForWord(w, c, 0);
+      const phraseEn = ctxVariant
+        ? (ctxVariant.source === "pattern" ? ctxVariant.en.split(/[＝=（]/)[0].trim() : ctxVariant.en)
+        : ((w.ph || "").split("（")[0].trim());
+      const hookHtml = renderMergedHookPanelHtml(w.id, state.showConfusable);
+      const dotsHtml = curChunk.map((_, i) => `<span class="new10-dot ${i < newAcq.chunkCleared.length ? "done" : i === newAcq.chunkCleared.length ? "current" : ""}"></span>`).join("");
+
+      area.innerHTML = `<div class="flashcard" data-testid="new10-check-card">
+        ${renderNew10StepperHtml("chunk_check")}
+        <div class="row space-between" style="margin-bottom:8px;">
+          <div class="row" style="gap:6px;">
+            <span class="badge pat" data-testid="new10-phase-badge">Phase 2B：ミニ確認 ｜ チャンク ${newAcq.chunkIdx + 1}/${newAcq.chunks.length}（クリア ${newAcq.chunkCleared.length}/${curChunk.length}）</span>
+            ${pf.chunkMisses > 0 ? `<span class="badge tri" data-testid="new10-retry-badge">🔁 チャンク内リトライ（${pf.chunkMisses}回ミス）</span>` : ""}
+          </div>
+          <button id="pauseStudyBtn" class="ghost" style="font-size:12px; padding:4px 8px; min-height:30px;">⏸ 待機へ</button>
+        </div>
+        <div class="new10-chunk-dots" data-testid="new10-chunk-dots">${dotsHtml}</div>
+
+        <div class="word-stage">
+          <div class="muted" style="font-size:12px; font-weight:700; margin-bottom:4px;">今インプットした${curChunk.length}語をすぐ確認！日本語の意味を思い出そう</div>
+          <div class="headword${primaryPat ? " pattern-headword" : ""}">${esc(primaryPat || w.w)}</div>
+          <div class="row" style="justify-content:center; gap:8px;">
+            ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
+            <button type="button" id="new10AudioBtn" data-testid="new10-audio-btn" class="ghost" style="font-size:13px;">🔊 発音</button>
+          </div>
+        </div>
+
+        ${!newAcq.cardRevealed ? `
+          <div id="new10Actions" class="row" style="justify-content:center;">
+            <button type="button" id="new10RevealBtn" data-testid="new10-reveal-btn" class="primary" style="min-width:210px; padding:12px 24px;">答えを見る (Space)</button>
+          </div>
+        ` : `
+          <div class="answer-section" data-testid="new10-check-answer">
+            <div class="meaning-main">${esc(w.m)}</div>
+            ${renderPatternHtml(w.pt)}
+            ${ctxVariant || w.ph ? renderContextBoxHtml(ctxVariant, w, "new10PhraseAudioBtn") : ""}
+            ${hookHtml || `<div class="new10-hook-fallback" data-testid="new10-hook-fallback">💡 もう一度声に出して「${esc(w.w)} ＝ ${esc(w.m)}」を結びつけよう</div>`}
+            <div id="new10Actions" class="new10-action-row">
+              <button type="button" id="new10CheckMissBtn" data-testid="new10-check-miss" class="new10-action-btn miss-btn">
+                <span>❌ まだ曖昧・もう1回</span>
+                <span class="new10-action-sub">このチャンク内で再出題 (1)</span>
+              </button>
+              <button type="button" id="new10CheckClearBtn" data-testid="new10-check-clear" class="primary new10-action-btn">
+                <span>✅ 思い出した！クリア</span>
+                <span class="new10-action-sub">次へ進む (2 / Space)</span>
+              </button>
+            </div>
+          </div>
+        `}
+      </div>`;
+      metaEl.textContent = `Phase 2B ミニ確認 チャンク ${newAcq.chunkIdx + 1}/${newAcq.chunks.length} (残 ${newAcq.checkQueue.length}語)`;
+      bindPauseBtn();
+      document.getElementById("new10AudioBtn")?.addEventListener("click", () => speak(w.w));
+      document.getElementById("new10PhraseAudioBtn")?.addEventListener("click", () => { if (phraseEn) speak(phraseEn); });
+      document.getElementById("new10RevealBtn")?.addEventListener("click", () => {
+        newAcq.cardRevealed = true;
+        renderStudy();
+      });
+      document.getElementById("new10CheckMissBtn")?.addEventListener("click", () => {
+        pushNewAcqUndoSnapshot();
+        pf.chunkMisses = (pf.chunkMisses || 0) + 1;
+        const front = newAcq.checkQueue.shift();
+        if (front) newAcq.checkQueue.push(front);
+        newAcq.cardRevealed = false;
+        saveNewAcqDraft();
+        toast(`🔁「${w.w}」をこのチャンク内で再確認します`);
+        renderStudy();
+      });
+      document.getElementById("new10CheckClearBtn")?.addEventListener("click", () => {
+        pushNewAcqUndoSnapshot();
+        const cleared = newAcq.checkQueue.shift();
+        if (cleared && !newAcq.chunkCleared.includes(cleared)) newAcq.chunkCleared.push(cleared);
+        newAcq.cardRevealed = false;
+        if (newAcq.checkQueue.length === 0) {
+          if (newAcq.chunkIdx + 1 < newAcq.chunks.length) {
+            newAcq.chunkIdx++;
+            newAcq.inputIdx = 0;
+            newAcq.phase = "chunk_input";
+            toast(`✨ チャンク ${newAcq.chunkIdx}/${newAcq.chunks.length} クリア！次のチャンクへ進みます`);
+          } else {
+            newAcq.phase = "summary";
+            newAcq.summaryQueue = shuffleArr([...newAcq.unknownIds]);
+            newAcq.summaryCleared = [];
+            toast("🏁 全チャンク完了！まとめ確認テストへ進みます");
+          }
+        }
+        saveNewAcqDraft();
+        renderStudy();
+      });
+      if (!newAcq.cardRevealed && document.getElementById("autoAudioChk")?.checked) speak(w.w);
+      return;
+    }
+
+    // --- PHASE 3: Final Summary Test ---
+    if (!newAcq.summaryQueue.length) {
+      commitNewAcqGraduation();
+      sessionStarted = false;
+      renderStudy();
+      return;
+    }
+    const wid = newAcq.summaryQueue[0];
+    const w = wordsMap.get(wid);
+    if (!w) { newAcq.summaryQueue.shift(); saveNewAcqDraft(); renderStudy(); return; }
+    const c = getCard(w.id);
+    const pf = newAcq.perf[wid] || (newAcq.perf[wid] = { chunkMisses: 0, summaryMisses: 0, summaryLastMs: 1800 });
+    const primaryPat = getPrimaryVerbPattern(w);
+    const ctxVariant = getContextVariantForWord(w, c, 0);
+    const phraseEn = ctxVariant
+      ? (ctxVariant.source === "pattern" ? ctxVariant.en.split(/[＝=（]/)[0].trim() : ctxVariant.en)
+      : ((w.ph || "").split("（")[0].trim());
+    const hookHtml = renderMergedHookPanelHtml(w.id, state.showConfusable);
+
+    area.innerHTML = `<div class="flashcard" data-testid="new10-summary-card">
+      ${renderNew10StepperHtml("summary")}
+      <div class="row space-between" style="margin-bottom:8px;">
+        <div class="row" style="gap:6px;">
+          <span class="badge ok" data-testid="new10-phase-badge">Phase 3：まとめ確認テスト（合格 ${newAcq.summaryCleared.length}/${newAcq.unknownIds.length}語）</span>
+          ${pf.summaryMisses > 0 ? `<span class="badge tri" data-testid="new10-retry-badge">🔁 まとめリトライ（${pf.summaryMisses}回ミス）</span>` : ""}
+        </div>
+        <button id="pauseStudyBtn" class="ghost" style="font-size:12px; padding:4px 8px; min-height:30px;">⏸ 待機へ</button>
+      </div>
+
+      <div class="word-stage">
+        <div class="muted" style="font-size:12px; font-weight:700; margin-bottom:4px;">仕上げチェック！全語クリアでSRSへ綺麗に1回登録されます</div>
+        <div class="headword${primaryPat ? " pattern-headword" : ""}">${esc(primaryPat || w.w)}</div>
+        <div class="row" style="justify-content:center; gap:8px;">
+          ${w.ipa ? `<span class="ipa">[${esc(w.ipa)}]</span>` : ""}
+          <button type="button" id="new10AudioBtn" data-testid="new10-audio-btn" class="ghost" style="font-size:13px;">🔊 発音</button>
+        </div>
+      </div>
+
+      ${!newAcq.cardRevealed ? `
+        <div id="new10Actions" class="row" style="justify-content:center;">
+          <button type="button" id="new10RevealBtn" data-testid="new10-reveal-btn" class="primary" style="min-width:210px; padding:12px 24px;">答えを見る (Space)</button>
+        </div>
+      ` : `
+        <div class="answer-section" data-testid="new10-summary-answer">
+          <div class="meaning-main">${esc(w.m)}</div>
+          ${renderVocalPromptHtml(primaryPat || w.w, phraseEn, "new10ShadowBtn")}
+          ${renderPatternHtml(w.pt)}
+          ${ctxVariant || w.ph ? renderContextBoxHtml(ctxVariant, w, "new10PhraseAudioBtn") : ""}
+          ${hookHtml}
+          <div id="new10Actions" class="new10-action-row">
+            <button type="button" id="new10SummaryMissBtn" data-testid="new10-summary-miss" class="new10-action-btn miss-btn">
+              <span>❌ まだ曖昧・最後にもう1回</span>
+              <span class="new10-action-sub">まとめ末尾で再挑戦 (1)</span>
+            </button>
+            <button type="button" id="new10SummaryClearBtn" data-testid="new10-summary-clear" class="primary new10-action-btn">
+              <span>✅ 覚えた！合格</span>
+              <span class="new10-action-sub">クリアして次へ (2 / Space)</span>
+            </button>
+          </div>
+        </div>
+      `}
+    </div>`;
+    metaEl.textContent = `Phase 3 まとめテスト 残 ${newAcq.summaryQueue.length} / ${newAcq.unknownIds.length}語`;
+    bindPauseBtn();
+    document.getElementById("new10AudioBtn")?.addEventListener("click", () => speak(w.w));
+    document.getElementById("new10PhraseAudioBtn")?.addEventListener("click", () => { if (phraseEn) speak(phraseEn); });
+    document.getElementById("new10ShadowBtn")?.addEventListener("click", () => speakSequence([primaryPat || w.w, phraseEn]));
+    if (!newAcq.cardRevealed) {
+      cardStartTs = performance.now();
+      cardLatencyMs = 0;
+      if (document.getElementById("autoAudioChk")?.checked) speak(w.w);
+    }
+    document.getElementById("new10RevealBtn")?.addEventListener("click", () => {
+      cardLatencyMs = clampLatencyMs(performance.now() - cardStartTs);
+      newAcq.cardRevealed = true;
+      renderStudy();
+    });
+    document.getElementById("new10SummaryMissBtn")?.addEventListener("click", () => {
+      pushNewAcqUndoSnapshot();
+      pf.summaryMisses = (pf.summaryMisses || 0) + 1;
+      const front = newAcq.summaryQueue.shift();
+      if (front) newAcq.summaryQueue.push(front);
+      newAcq.cardRevealed = false;
+      saveNewAcqDraft();
+      toast(`🔁「${w.w}」をまとめテストの最後にもう1回確認します`);
+      renderStudy();
+    });
+    document.getElementById("new10SummaryClearBtn")?.addEventListener("click", () => {
+      pushNewAcqUndoSnapshot();
+      pf.summaryLastMs = cardLatencyMs > 0 ? cardLatencyMs : 1800;
+      const cleared = newAcq.summaryQueue.shift();
+      if (cleared && !newAcq.summaryCleared.includes(cleared)) newAcq.summaryCleared.push(cleared);
+      newAcq.cardRevealed = false;
+      if (newAcq.summaryQueue.length === 0) {
+        commitNewAcqGraduation();
+        sessionStarted = false;
+      } else {
+        saveNewAcqDraft();
+      }
+      renderStudy();
+    });
+  }
+
   function renderStudy() {
     stopLatency(); renderStats(); syncFocusOverlay();
     const focus = isQuizFocusMode("study");
     const area = getActiveHost("study");
     const metaEl = document.getElementById("queueMeta");
     const suspendedLeeches = allWords.filter(wd => state.cards[wd.id] && state.cards[wd.id].leechSuspended);
+
+    if (currentMode === "new10" && !customBatchLabel) {
+      renderNew10Acquisition(area, metaEl, suspendedLeeches);
+      return;
+    }
 
     if (!sessionQueue.length || sessionIndex >= sessionQueue.length) {
       metaEl.textContent = "";
@@ -4295,7 +5439,7 @@ const EMBEDDED_BUNDLE = null;
       metaEl.textContent = `待機中（対象 ${rem}語）`;
       let breakdownHtml = "";
       if (currentMode === "auto") {
-        const cnts = { en2jp: 0, pat_cloze: 0, cloze: 0, mcq: 0, free_recall: 0 };
+        const cnts = { en2jp: 0, pat_cloze: 0, cloze: 0, mcq: 0, guided_ja2en: 0, free_recall: 0 };
         for (let i = sessionIndex; i < sessionQueue.length; i++) {
           const cm = sessionQueue[i].cardMode || "en2jp";
           cnts[cm] = (cnts[cm] || 0) + 1;
@@ -4305,6 +5449,7 @@ const EMBEDDED_BUNDLE = null;
         if (cnts.pat_cloze) parts.push(`<span class="badge pat">📐 型穴埋め ${cnts.pat_cloze}</span>`);
         if (cnts.cloze) parts.push(`<span class="badge accent">🧩 穴埋め ${cnts.cloze}</span>`);
         if (cnts.mcq) parts.push(`<span class="badge tri">📝 実戦4択 ${cnts.mcq}</span>`);
+        if (cnts.guided_ja2en) parts.push(`<span class="badge accent">🧭 ガイド日→英 ${cnts.guided_ja2en}</span>`);
         if (cnts.free_recall) parts.push(`<span class="badge ok">🔥 白紙記述 ${cnts.free_recall}</span>`);
         if (parts.length) {
           breakdownHtml = `<div class="row" style="justify-content:center; gap:6px; flex-wrap:wrap; margin-top:2px;" data-testid="adaptive-breakdown">${parts.join("")}</div>`;
@@ -4372,20 +5517,37 @@ const EMBEDDED_BUNDLE = null;
       : w.mk==="check" ? `<span class="badge ok">教材: レ</span>` : "";
     const leechBadge = (c.lapses||0) >= LEECH_THRESHOLD ? `<span class="badge x">🩸 Leech</span>` : "";
     const patHintBadge = hasPat ? `<span class="badge pat">📐 型あり</span>` : "";
+    const adaptiveBadgeCls = qItem.adaptiveTier >= 4 ? "ok" : qItem.adaptiveTier === 3 ? "accent" : qItem.adaptiveTier === 2 ? "tri" : "pat";
     const adaptiveBadge = qItem.adaptiveTier > 0 && qItem.adaptiveLabel
-      ? `<span class="badge ${qItem.adaptiveTier >= 3 ? "ok" : qItem.adaptiveTier === 2 ? "tri" : "pat"}" data-testid="adaptive-tier-badge">${esc(qItem.adaptiveLabel)}</span>`
+      ? `<span class="badge ${adaptiveBadgeCls}" data-testid="adaptive-tier-badge">${esc(qItem.adaptiveLabel)}</span>`
       : "";
 
     const studyMode = qItem.cardMode === "free_recall"
       ? "free_recall"
-      : qItem.cardMode === "mcq"
-        ? "multiple_choice"
-        : (qItem.cardMode === "cloze" || qItem.cardMode === "pat_cloze")
-          ? "fill_in_blank"
-          : "recognition";
+      : qItem.cardMode === "guided_ja2en"
+        ? "guided_ja2en"
+        : qItem.cardMode === "mcq"
+          ? "multiple_choice"
+          : (qItem.cardMode === "cloze" || qItem.cardMode === "pat_cloze")
+            ? "fill_in_blank"
+            : "recognition";
+    const isProductiveMode = qItem.cardMode === "guided_ja2en" || qItem.cardMode === "free_recall";
+    const stepDownFallback = getPrimaryVerbPattern(w) ? "pat_cloze" : (canBuildClozeForWord(w) ? "cloze" : "");
+    const stepDownTarget = (qItem.cardMode === "free_recall" && isProductiveJa2EnWord(w))
+      ? "guided_ja2en"
+      : stepDownFallback;
     const studyTargetSec = getStudyTargetTimeSec(qItem.cardMode || "en2jp");
-    const pX = previewNext(c, "x", 3000, { mode: studyMode, targetTimeSec: studyTargetSec }), pTri = previewNext(c, "tri", 3000, { mode: studyMode, targetTimeSec: studyTargetSec }), pOk = previewNext(c, "ok", 1800, { mode: studyMode, targetTimeSec: studyTargetSec }), pEasy = previewNext(c, "easy", 900, { mode: studyMode, targetTimeSec: studyTargetSec });
-    const masteredBadge = isMasteredCard(c) ? `<span class="badge ok">🏆 習得済</span>` : "";
+    const previewBaseOpts = {
+      mode: studyMode,
+      cardMode: qItem.cardMode || "en2jp",
+      targetTimeSec: studyTargetSec,
+      protectReceptive: isProductiveMode,
+      stepDownFallback,
+      stepDownTarget,
+      sameSessionRepeat: Boolean(qItem.sameSessionRepeat)
+    };
+    const pX = previewNext(c, "x", 3000, previewBaseOpts), pTri = previewNext(c, "tri", 3000, previewBaseOpts), pOk = previewNext(c, "ok", 1800, previewBaseOpts), pEasy = previewNext(c, "easy", 900, previewBaseOpts);
+    const masteredBadge = isMasteredCard(c, w) ? `<span class="badge ok">🏆 習得済</span>` : "";
 
     const hookHtml = renderMergedHookPanelHtml(w.id, state.showConfusable);
 
@@ -4626,6 +5788,7 @@ const EMBEDDED_BUNDLE = null;
     let usedCtxVariantClozeBlank = false;
     const skels = extractVerbSkeletons(w);
     const jaPatPrompts = extractJapanesePatPrompts(w);
+    let freeRecallScaffoldInfo = null;
     if (qItem.cardMode === "cloze" && (ctxVariant || w.ph)) {
       const rawPh = w.ph || "";
       const idxP = rawPh.indexOf("（");
@@ -4693,17 +5856,55 @@ const EMBEDDED_BUNDLE = null;
             <div class="muted" style="font-size:12px; margin-top:4px;">📐 最重要の1型（前置詞・to do / ~ing・他動詞 O）を答えよう</div>
           </div>`;
       }
+    } else if (qItem.cardMode === "guided_ja2en") {
+      activeConcretePatCloze = null;
+      activeAbstractPatTarget = null;
+      const gs = buildGuidedScaffold(w, ctxVariant);
+      const vtCue = (!jaPatPrompts.length && VT_TRAP_MAP[(w.w || "").toLowerCase()])
+        ? "直接目的語 O をとる他動詞（前置詞不要）"
+        : "";
+      frontHtml = `
+        <div data-testid="guided-ja2en-front">
+          <div style="font-size:clamp(22px, 3.8vw, 30px); font-weight:800; line-height:1.42; margin:6px auto; max-width:640px;">${esc(w.m)}</div>
+          <div class="row" style="justify-content:center; gap:6px; margin-top:6px;">
+            <span class="badge">${esc(w.pos)}</span>
+            <span class="badge pat">📐 動詞の型ごと答えよう</span>
+            <span class="badge ok receptive-prot-badge" data-testid="receptive-protection-badge">🛡 受信保護ON</span>
+          </div>
+          ${jaPatPrompts.length
+            ? `<div class="ja-pat-prompt" data-testid="guided-ja2en-pat-cue">🎯 型の日本語：${jaPatPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ")}</div>`
+            : (vtCue ? `<div class="ja-pat-prompt" data-testid="guided-ja2en-pat-cue">🎯 型のヒント：${esc(vtCue)}</div>` : "")}
+          ${gs.jaCtx ? `<div class="guided-ctx-ja" data-testid="guided-ja2en-ctx-ja">💬 文脈訳：${esc(gs.jaCtx)}</div>` : ""}
+          <div class="guided-scaffold-box" data-testid="guided-ja2en-scaffold">
+            <div class="muted" style="font-size:11.5px; font-weight:700;">🧭 ガイドヒント（頭文字・文字数・型の骨格）</div>
+            <div class="guided-scaffold-chips">
+              <span class="guided-scaffold-chip">🔤 ${esc(gs.initialWord)}</span>
+              ${gs.patMask ? `<span class="guided-scaffold-chip">📐 ${esc(gs.patMask)}</span>` : ""}
+            </div>
+            ${gs.maskedPhrase ? `<div class="guided-scaffold-phrase">文脈: ${esc(gs.maskedPhrase)}</div>` : ""}
+          </div>
+        </div>`;
     } else if (qItem.cardMode === "free_recall") {
       activeConcretePatCloze = null;
       activeAbstractPatTarget = null;
-      const hasVerbPat = isVerbWord(w) && (skels.length > 0 || hasPat);
+      const hasProdPat = isProductiveJa2EnWord(w);
+      freeRecallScaffoldInfo = buildGuidedScaffold(w, ctxVariant);
       frontHtml = `
-        <div style="font-size:clamp(22px, 3.8vw, 30px); font-weight:800; line-height:1.42; margin:6px auto; max-width:640px;">${esc(w.m)}</div>
-        <div class="row" style="justify-content:center; gap:6px; margin-top:6px;">
-          <span class="badge">${esc(w.pos)}</span>
-          ${hasVerbPat ? `<span class="badge pat">📐 動詞の型ごと答えよう</span>` : ""}
-        </div>
-        ${jaPatPrompts.length ? `<div class="ja-pat-prompt">🎯 型の日本語：${jaPatPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ")}</div>` : ""}`;
+        <div data-testid="free-recall-front">
+          <div style="font-size:clamp(22px, 3.8vw, 30px); font-weight:800; line-height:1.42; margin:6px auto; max-width:640px;">${esc(w.m)}</div>
+          <div class="row" style="justify-content:center; gap:6px; margin-top:6px;">
+            <span class="badge">${esc(w.pos)}</span>
+            ${hasProdPat ? `<span class="badge pat">📐 動詞の型ごと答えよう</span>` : ""}
+            <span class="badge ok receptive-prot-badge" data-testid="receptive-protection-badge">🛡 受信保護ON</span>
+          </div>
+          ${jaPatPrompts.length ? `<div class="ja-pat-prompt">🎯 型の日本語：${jaPatPrompts.map(jp => `「${esc(jp)}」`).join(" ／ ")}</div>` : ""}
+          ${freeRecallScaffoldInfo.jaCtx ? `<div class="guided-ctx-ja">💬 文脈訳：${esc(freeRecallScaffoldInfo.jaCtx)}</div>` : ""}
+          <div class="quick-scaffold-bar" data-testid="free-recall-quick-scaffolds">
+            <button type="button" id="quickScaffoldInitBtn" class="ghost quick-scaffold-btn" data-testid="quick-scaffold-initial">🔤 頭文字・文字数</button>
+            ${freeRecallScaffoldInfo.patMask ? `<button type="button" id="quickScaffoldPatBtn" class="ghost quick-scaffold-btn" data-testid="quick-scaffold-pattern">📐 型の骨格</button>` : ""}
+          </div>
+          <div id="quickScaffoldSlot" class="quick-scaffold-slot" data-testid="quick-scaffold-slot" style="display:none;"></div>
+        </div>`;
     } else {
       activeConcretePatCloze = null;
       activeAbstractPatTarget = null;
@@ -4721,22 +5922,25 @@ const EMBEDDED_BUNDLE = null;
       abstractTarget: activeAbstractPatTarget,
       ctxVariant: (qItem.cardMode === "cloze" && usedCtxVariantClozeBlank) ? ctxVariant : null
     });
-    const primaryAbstractInfo = (qItem.cardMode === "pat_cloze" || qItem.cardMode === "free_recall")
+    const isPatternShowingMode = qItem.cardMode === "pat_cloze" || qItem.cardMode === "guided_ja2en" || qItem.cardMode === "free_recall";
+    const primaryAbstractInfo = isPatternShowingMode
       ? (activeAbstractPatTarget || extractPrimaryAbstractPattern(w))
       : null;
     const hasMultiplePatterns = Boolean(
-      (qItem.cardMode === "pat_cloze" || qItem.cardMode === "free_recall") &&
+      isPatternShowingMode &&
       (skels.length > 1 || (primaryAbstractInfo && primaryAbstractInfo.totalCount > 1))
     );
 
-    const showTypedInput = qItem.cardMode === "free_recall" || qItem.cardMode === "pat_cloze";
+    const showTypedInput = isPatternShowingMode;
     const typedPlaceholder = qItem.cardMode === "pat_cloze"
       ? (activeConcretePatCloze
         ? (activeConcretePatCloze.kind === "prep"
           ? "前置詞・語法を入力（例: in / with / to ／ 空欄で心内想起）"
           : "英単語を入力（空欄で心内想起もOK）")
         : "型を入力（例: A with B / to do ／ 空欄で心内想起）")
-      : "英単語や型を入力（任意・空欄でも開示可）";
+      : qItem.cardMode === "guided_ja2en"
+        ? "ヒントを見て英単語＋型を入力（Enterで照合・空欄開示もOK）"
+        : "英単語や型を入力（任意・空欄でも開示可）";
     const typedInputHtml = showTypedInput ? `
       <div class="typed-recall-wrap">
         <input id="studyRecallInput" class="typed-recall-input" data-testid="typed-recall-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${typedPlaceholder}" />
@@ -4778,7 +5982,7 @@ const EMBEDDED_BUNDLE = null;
         <div class="row space-between" style="align-items:flex-start;">
           <div>
             ${qItem.cardMode !== "en2jp" ? `<div style="font-size:24px; font-weight:800; color:var(--accent);">${esc(w.w)} <span class="ipa" style="font-size:14px;">${w.ipa?"["+esc(w.ipa)+"]":""}</span></div>` : ""}
-            ${(qItem.cardMode === "pat_cloze" || qItem.cardMode === "free_recall") && skels.length ? `<div class="skeleton-wrap" style="justify-content:flex-start; margin:6px 0;"><span style="font-size:12px; font-weight:800; color:var(--pat-fg);">正解の型:</span>${skels.map(sk => `<span class="skeleton-chip">📐 ${esc(sk)}</span>`).join("")}</div>` : ""}
+            ${isPatternShowingMode && skels.length ? `<div class="skeleton-wrap" style="justify-content:flex-start; margin:6px 0;"><span style="font-size:12px; font-weight:800; color:var(--pat-fg);">正解の型:</span>${skels.map(sk => `<span class="skeleton-chip">📐 ${esc(sk)}</span>`).join("")}</div>` : ""}
             ${hasMultiplePatterns ? `<div class="muted" style="font-size:11.5px; margin:2px 0 4px;" data-testid="other-patterns-note">※ 他の型は「動詞の型SRS」で1つずつ個別に復習できます</div>` : ""}
             <div class="meaning-main">${esc(w.m)}</div>
           </div>
@@ -4802,6 +6006,30 @@ const EMBEDDED_BUNDLE = null;
     document.getElementById("audioWordBtn")?.addEventListener("click", () => speak(w.w));
     document.getElementById("audioAnsBtn")?.addEventListener("click", () => speak(w.w));
     bindStudyContextBox();
+    if (freeRecallScaffoldInfo) {
+      const appendQuickScaffold = (btnEl, chipHtml) => {
+        if (!btnEl || btnEl.disabled || cardRevealed || !sessionStarted) return;
+        const slot = document.getElementById("quickScaffoldSlot");
+        if (slot) {
+          slot.style.display = "flex";
+          const span = document.createElement("span");
+          span.className = "guided-scaffold-chip";
+          span.innerHTML = chipHtml;
+          slot.appendChild(span);
+        }
+        btnEl.disabled = true;
+        btnEl.classList.add("unlocked");
+        hintUsed = true;
+        studyHintStep = Math.max(1, studyHintStep);
+        activeAutoHintCtrl?.render();
+      };
+      document.getElementById("quickScaffoldInitBtn")?.addEventListener("click", e => {
+        appendQuickScaffold(e.currentTarget, `🔤 ${esc(freeRecallScaffoldInfo.initialWord)}`);
+      });
+      document.getElementById("quickScaffoldPatBtn")?.addEventListener("click", e => {
+        appendQuickScaffold(e.currentTarget, `📐 ${esc(freeRecallScaffoldInfo.patMask)}`);
+      });
+    }
     document.getElementById("revealBtn")?.addEventListener("click", revealCard);
     const studyRecallInp = document.getElementById("studyRecallInput");
     studyRecallInp?.addEventListener("keydown", e => {
@@ -4850,6 +6078,10 @@ const EMBEDDED_BUNDLE = null;
     stopLatency();
     document.getElementById("preFlipActions").style.display = "none";
     document.getElementById("answerArea").style.display = "flex";
+    ["quickScaffoldInitBtn", "quickScaffoldPatBtn"].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) b.disabled = true;
+    });
     const qItem = sessionQueue[sessionIndex];
     const w = qItem ? wordsMap.get(qItem.id) : null;
     const studyInp = document.getElementById("studyRecallInput");
@@ -4913,21 +6145,33 @@ const EMBEDDED_BUNDLE = null;
     const undoEntry = { id:w.id, prevCard:JSON.parse(JSON.stringify(c)), prevIndex:sessionIndex, grade, queueLen:sessionQueue.length };
     const studyMode = qItem.cardMode === "free_recall"
       ? "free_recall"
-      : qItem.cardMode === "mcq"
-        ? "multiple_choice"
-        : (qItem.cardMode === "cloze" || qItem.cardMode === "pat_cloze")
-          ? "fill_in_blank"
-          : "recognition";
+      : qItem.cardMode === "guided_ja2en"
+        ? "guided_ja2en"
+        : qItem.cardMode === "mcq"
+          ? "multiple_choice"
+          : (qItem.cardMode === "cloze" || qItem.cardMode === "pat_cloze")
+            ? "fill_in_blank"
+            : "recognition";
+    const isProductiveMode = qItem.cardMode === "guided_ja2en" || qItem.cardMode === "free_recall";
+    const stepDownFallback = getPrimaryVerbPattern(w) ? "pat_cloze" : (canBuildClozeForWord(w) ? "cloze" : "");
+    const stepDownTarget = (qItem.cardMode === "free_recall" && isProductiveJa2EnWord(w))
+      ? "guided_ja2en"
+      : stepDownFallback;
     const wasNew = !c.st || c.st === "new";
     const wasSuspended = Boolean(c.leechSuspended);
     const nextCard = previewNext(c, grade, timerEnabled ? cardLatencyMs : 1500, {
       mode: studyMode,
+      cardMode: qItem.cardMode || "en2jp",
       hintsUsed: studyHintStep,
       targetTimeSec: getStudyTargetTimeSec(qItem.cardMode || "en2jp"),
       applyFuzz: true,
       cardId: w.id,
       autoSuspendLeech: true,
       advanceContext: true,
+      protectReceptive: isProductiveMode,
+      stepDownFallback,
+      stepDownTarget,
+      sameSessionRepeat: Boolean(qItem.sameSessionRepeat),
       clozeId: (qItem.cardMode === "mcq" && qItem.mcqObj?.clozeId) ? qItem.mcqObj.clozeId : ""
     }).next;
     state.cards[w.id] = nextCard;
@@ -4936,7 +6180,7 @@ const EMBEDDED_BUNDLE = null;
     if (undoStack.length > 20) undoStack.shift();
 
     let isFlashHyperErr = false;
-    const latFmt = qItem.cardMode === "free_recall"
+    const latFmt = (qItem.cardMode === "free_recall" || qItem.cardMode === "guided_ja2en")
       ? "ja2en"
       : qItem.cardMode === "mcq"
         ? "mcq"
@@ -4978,7 +6222,32 @@ const EMBEDDED_BUNDLE = null;
     });
 
     if (grade === "x") {
-      if (!wasSuspended && nextCard.leechSuspended) {
+      if (isProductiveMode) {
+        let retryItem;
+        let retryDesc;
+        if (qItem.cardMode === "free_recall" && isProductiveJa2EnWord(w)) {
+          retryItem = {
+            id: w.id,
+            cardMode: "guided_ja2en",
+            adaptiveTier: 3,
+            adaptiveLabel: "🧭 ガイド日→英（再挑戦）",
+            sameSessionRepeat: true
+          };
+          retryDesc = "ガイド日→英";
+        } else {
+          const rm = getPrimaryVerbPattern(w) ? "pat_cloze" : (canBuildClozeForWord(w) ? "cloze" : "en2jp");
+          retryItem = {
+            id: w.id,
+            cardMode: rm,
+            adaptiveTier: rm === "en2jp" ? 0 : 1,
+            adaptiveLabel: rm === "pat_cloze" ? "📐 型穴埋め（再挑戦）" : rm === "cloze" ? "🧩 穴埋め（再挑戦）" : "🌱 基本",
+            sameSessionRepeat: true
+          };
+          retryDesc = rm === "pat_cloze" ? "型穴埋め" : rm === "cloze" ? "穴埋め" : "基本形式";
+        }
+        sessionQueue.splice(Math.min(sessionQueue.length, sessionIndex + 5), 0, retryItem);
+        toast(`🛡 受信保護ON「${w.w}」：英→日の定着を守りつつ4枚後に${retryDesc}で再挑戦します`);
+      } else if (!wasSuspended && nextCard.leechSuspended) {
         toast(`🩸「${w.w}」がLeech（${nextCard.lapses}回ミス）に到達したため通常復習から退避しました。フック工房で再構築できます。`);
       } else {
         const retryMode = (qItem.cardMode && qItem.cardMode !== "en2jp") ? "en2jp" : (qItem.cardMode || "en2jp");
@@ -5002,9 +6271,14 @@ const EMBEDDED_BUNDLE = null;
 
   document.getElementById("showConfusableChk").addEventListener("change", e => {
     state.showConfusable = e.target.checked; saveState();
+    if (currentMode === "new10" && newAcq) { renderStudy(); return; }
     if (sessionStarted && cardRevealed) { renderStudy(); revealCard(); }
   });
   document.getElementById("undoBtn").addEventListener("click", () => {
+    if (currentMode === "new10" && newAcq && newAcq.phase !== "done") {
+      undoNewAcq();
+      return;
+    }
     const last = undoStack.pop(); if (!last) return;
     state.cards[last.id] = last.prevCard;
     popLastAttemptTelemetry(last.id, last.telemetryTs || 0);
@@ -5045,6 +6319,42 @@ const EMBEDDED_BUNDLE = null;
     }
     if (!document.getElementById("tab-study").classList.contains("active") || currentMode === "pquiz") return;
     if (isTypingOrModalOpen(e)) return;
+
+    // Dedicated keyboard handler for new10 3-phase acquisition loop
+    if (currentMode === "new10" && !customBatchLabel && newAcq && newAcq.phase !== "done") {
+      if (!sessionStarted) {
+        if ((e.code === "Space" || e.key === "Enter") && newAcq.words.length) {
+          e.preventDefault(); sessionStarted = true; renderStudy();
+        }
+        return;
+      }
+      const lowKey = e.key.toLowerCase();
+      if (lowKey === "z") { e.preventDefault(); undoNewAcq(); return; }
+      if (lowKey === "a") { document.getElementById("new10AudioBtn")?.click(); return; }
+      if (newAcq.phase === "triage") {
+        if (e.key === "1" || e.key === "ArrowLeft") { e.preventDefault(); document.getElementById("new10KeepBtn")?.click(); }
+        else if (e.key === "2" || e.key === "3" || e.key === "ArrowRight") { e.preventDefault(); document.getElementById("new10SkipBtn")?.click(); }
+        else if (e.code === "Space") { e.preventDefault(); document.getElementById("new10PeekBtn")?.click(); }
+      } else if (newAcq.phase === "chunk_input") {
+        if (e.code === "Space" || e.key === "Enter" || e.key === "ArrowRight") { e.preventDefault(); document.getElementById("new10InputNextBtn")?.click(); }
+      } else if (newAcq.phase === "chunk_check") {
+        if (!newAcq.cardRevealed) {
+          if (e.code === "Space" || e.key === "Enter") { e.preventDefault(); document.getElementById("new10RevealBtn")?.click(); }
+        } else {
+          if (e.key === "1") { e.preventDefault(); document.getElementById("new10CheckMissBtn")?.click(); }
+          else if (e.key === "2" || e.key === "3" || e.code === "Space" || e.key === "Enter") { e.preventDefault(); document.getElementById("new10CheckClearBtn")?.click(); }
+        }
+      } else if (newAcq.phase === "summary") {
+        if (!newAcq.cardRevealed) {
+          if (e.code === "Space" || e.key === "Enter") { e.preventDefault(); document.getElementById("new10RevealBtn")?.click(); }
+        } else {
+          if (e.key === "1") { e.preventDefault(); document.getElementById("new10SummaryMissBtn")?.click(); }
+          else if (e.key === "2" || e.key === "3" || e.code === "Space" || e.key === "Enter") { e.preventDefault(); document.getElementById("new10SummaryClearBtn")?.click(); }
+        }
+      }
+      return;
+    }
+
     if (!sessionStarted) {
       if ((e.code === "Space" || e.key === "Enter") && sessionQueue.length && sessionIndex < sessionQueue.length) {
         e.preventDefault(); sessionStarted = true; renderStudy();
@@ -5062,7 +6372,7 @@ const EMBEDDED_BUNDLE = null;
     else if (e.key === "2" && cardRevealed) submitGrade("tri");
     else if (e.key === "3" && cardRevealed) submitGrade("ok");
     else if (e.key === "4" && cardRevealed) submitGrade("easy");
-    else if (e.key.toLowerCase() === "a" && curItem) speak(wordsMap.get(curItem.id).w);
+    else if (e.key.toLowerCase() === "a" && curItem && (curItem.cardMode === "en2jp" || cardRevealed)) speak(wordsMap.get(curItem.id).w);
     else if ((e.key.toLowerCase() === "e" || e.key.toLowerCase() === "h") && !cardRevealed && curItem) showHint();
     else if (e.key.toLowerCase() === "z") document.getElementById("undoBtn").click();
   });
@@ -5299,7 +6609,7 @@ const EMBEDDED_BUNDLE = null;
       const s = c.fsrsS || c.iv || 0;
       if (s < 3) danger++;
       else if (s < 21) learning++;
-      else { longTerm++; if (isMasteredCard(c)) mastered++; }
+      else { longTerm++; if (isMasteredCard(c, w)) mastered++; }
       if ((c.lapses || 0) >= LEECH_THRESHOLD) leeches.push({ w, c });
     }
     const totalActive = Math.max(1, danger + learning + longTerm);
@@ -5843,6 +7153,7 @@ const EMBEDDED_BUNDLE = null;
   document.getElementById("exportAnkiAllBtn").addEventListener("click", () => exportAnki(false));
   document.getElementById("resetAllBtn").addEventListener("click", () => {
     if (!confirm("学習履歴を初期状態にリセットしますか？")) return;
+    newAcq = null; newAcqUndoStack = []; clearNewAcqDraft();
     state = buildInitialState(); rebuildIndex(); saveState(); toast("リセットしました"); buildQueue("auto");
   });
 
@@ -7183,7 +8494,49 @@ const EMBEDDED_BUNDLE = null;
       ];
     }
 
-    // 5. free_recall / ja2en
+    // 5. guided_ja2en (scaffold already shows initial letter/length/skeleton; give complementary spoiler-safe hints)
+    if (mode === "guided_ja2en") {
+      const primaryPat = getPrimaryProductivePattern(w) || (skels.length ? skels[0] : "");
+      const patSpoilers = primaryPat ? extractPatternSpoilers(primaryPat) : [];
+      const imgHint = inferWordImageHint(w, hk, sgs, "ja2en");
+      const h1 = maskTargetsInText(imgHint ? `${w.pos || "語"} / ${imgHint}` : `${w.pos || "語"}（Stage ${w.s} #${w.n}）`, patSpoilers, true);
+
+      const h2Parts = [];
+      if (hk.mp && hk.mp.length) {
+        h2Parts.push(hk.mp.map(m => `${(m.part || "")[0] || ""}…［${m.gloss}］`).join(" ＋ "));
+      } else if (hk.et) {
+        const etShort = maskTargetsInText(hk.et, patSpoilers, true).replace(/^[A-Z0-9_]+:\s*/i, "").split(/[。→]/)[0].trim();
+        if (etShort) h2Parts.push(etShort.length > 36 ? etShort.slice(0, 36) + "…" : etShort);
+      } else if (hk.kn) {
+        const knShort = maskTargetsInText(hk.kn, patSpoilers, true).replace(/^[A-Z0-9_]+:\s*/i, "");
+        if (knShort) h2Parts.push(knShort.length > 32 ? knShort.slice(0, 32) + "…" : knShort);
+      }
+      if (synList.length) h2Parts.push(`類義語: ${synList.slice(0, 3).join(", ")}`);
+      const h2 = maskTargetsInText(h2Parts.join(" ｜ ") || `全${w.w.length}文字（${w.pos || "語"}）`, patSpoilers, true);
+
+      const h3Parts = [];
+      if (trapNotes.length) h3Parts.push(trapNotes[0]);
+      if (famCue) h3Parts.push(famCue);
+      if (primaryPat) h3Parts.push(`構造: ${describeAbstractStructure(primaryPat, w.w)}`);
+      const h3 = maskTargetsInText(h3Parts.join(" ｜ ") || (enPh || `Stage ${w.s} #${w.n}`), patSpoilers, true);
+
+      const prefixCue = (w.w && w.w.length >= 5)
+        ? `${w.w.slice(0, 2)}${"_".repeat(w.w.length - 2)}（全${w.w.length}文字）`
+        : `${maskWordInitials(w.w, true)}（全${(w.w || "").length}文字）`;
+      const extraCue = enPh
+        ? maskTargetsInText(enPh, patSpoilers, true)
+        : (w.rel ? maskTargetsInText(w.rel, patSpoilers, true).slice(0, 36) : "");
+      const h4 = extraCue ? `${prefixCue} ｜ ${extraCue}` : prefixCue;
+
+      return [
+        { step: 1, shortTitle: "品詞", title: "品詞・イメージ", text: h1 },
+        { step: 2, shortTitle: "語源", title: "語源・類義語", text: h2 },
+        { step: 3, shortTitle: "構造", title: "文脈・構造ヒント", text: h3 },
+        { step: 4, shortTitle: "追加", title: "追加ヒント", text: h4 }
+      ];
+    }
+
+    // 6. free_recall / ja2en
     const imgHint = inferWordImageHint(w, hk, sgs, "ja2en");
     const h1 = maskSpoilerInHint(imgHint ? `${w.pos || "語"} / ${imgHint}` : `${w.pos || "語"}（Stage ${w.s} #${w.n}）`, w, "ja2en");
 
@@ -7200,7 +8553,7 @@ const EMBEDDED_BUNDLE = null;
     if (synList.length) h2Parts.push(`類義語: ${synList.slice(0, 3).join(", ")}`);
     const h2 = maskSpoilerInHint(h2Parts.join(" ｜ ") || `全${w.w.length}文字（${w.pos || "語"}）`, w, "ja2en");
 
-    const primaryPat = getPrimaryVerbPattern(w) || (skels.length ? skels[0] : "");
+    const primaryPat = getPrimaryProductivePattern(w) || (skels.length ? skels[0] : "");
     const patSpoilers = primaryPat ? extractPatternSpoilers(primaryPat) : [];
     let h3 = "";
     if (enPh) {
@@ -10317,7 +11670,11 @@ const EMBEDDED_BUNDLE = null;
       return;
     }
     if (name === "quiz") name = "study";
-    if (name !== "study" && sessionStarted) { sessionStarted = false; stopLatency(); }
+    if (name !== "study" && sessionStarted) {
+      sessionStarted = false;
+      stopLatency();
+      if (currentMode === "new10" && newAcq && newAcq.phase !== "done") saveNewAcqDraft();
+    }
     if (name !== "study" && pqStarted) { pqStarted = false; stopPqTimer(); }
     if (name !== "loop" && loopState.started) { loopState.started = false; stopLoopTimer(); }
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
